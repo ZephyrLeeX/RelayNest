@@ -2,12 +2,12 @@
 
 ## 当前权威恢复入口：Debian → Arch Linux（2026-11-18）
 
-本轮仅迁移、暂停新 Backend 开发派发；任务状态仍由本文件条目与 [COMPLETED](COMPLETED.md) 唯一维护。下方 2026-10-26／27 环境记录及其中恢复命令均为历史，不再作为新克隆入口。
+Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件条目与 [COMPLETED](COMPLETED.md) 唯一维护。2026-10-26／27 环境记录及其中恢复命令保留为历史。
 
 ### 集成检查点与成果筛选
 
-- 唯一 Backend 集成分支：`resume/backend-20261026`，仓库 `https://github.com/ZephyrLeeX/RelayNest`。迁移前准确 HEAD 为 `27e11901aba321dd78945d452625fcc7b8732432`，server tree 为 `3fb1591541b191210e459f5d70f9883988b7e533`；本次 Metadata 只补本文档，提交后分支 HEAD 用 `git rev-parse HEAD` 获取，源码仍对应上述 tree。最终远程检查点以本轮实际推送后逐 ref 核验结果为准，本文不预写尚未发生的成功。
-- 迁移前远端集成 HEAD：`2bb6bc3a37af2159932a98046f21410114a365ea`；本地／远端 `main` 均为 `01c74a776b0b76fcc6616f60ae637a5a53f18384`。用户已授权本次集成分支与必要恢复分支的明确 refspec 非强制推送，未授权 main、Release、部署或新业务实施。
+- 唯一 Backend 集成分支为 `resume/backend-20261026`，仓库为 `https://github.com/ZephyrLeeX/RelayNest`。Arch 根工作区 `/home/lijx/Projects/RelayNest` 恢复时 clean，分支及本地远端跟踪 ref 均为 `32e8e1d3a28488c656778d2952a1ecf195e0baae`。该基线的 server tree 为 `3fb1591541b191210e459f5d70f9883988b7e533`，web tree 为 `a93c7865a737912c8833d05df5ebf407b296c378`。本文档提交先在该基线的独立 worktree 留档，具体集成结果以随后独立验收为准。
+- Debian 迁移前远端集成 HEAD 为 `2bb6bc3a37af2159932a98046f21410114a365ea`，当时本地／远端 `main` 均为 `01c74a776b0b76fcc6616f60ae637a5a53f18384`。迁移前本地集成 HEAD 为 `27e11901aba321dd78945d452625fcc7b8732432`。当时获准非强制推送集成分支及必要恢复分支的明确 refspec。其余 Debian 原树、分支和工作区盘点如下，保留作历史。
 - 根仓库实际 211 个 worktree、184 个本地分支已只读盘点；121 个分支 HEAD 已为集成祖先，63 个其余分支的 `git cherry` 全为负。无尚需迁移的独有业务提交，**本轮必要恢复分支为 0**，不重复上传已集成／等价／过时实现。历史独立克隆 `.worktrees/backend-local` 的 3 个 worktree 均 clean，仅作历史载体；不在该克隆推进第二个目标。
 - 根 tracked／index 原为 clean，仅未跟踪 `.worktrees/`；全部活跃／未闭环任务未发现待保存的未提交业务实现。临时历史 worktree 的受控文件删除原样保留；四份未跟踪文件分别为 `/tmp/relaynest-be10-alert-policy-audit-a01/server/internal/push/alert_policy_a01_test.go`、`/tmp/relaynest-be10-alert-policy-reason-audit-a01/server/internal/push/alert_policy_reason_a01_test.go`、`/tmp/relaynest-be10-sync-scoped-reserve-a01/server/internal/push/a01_independent_test.go`、`/tmp/relaynest-be10-sync-worker-a01/server/internal/push/sync_worker_a01_test.go`，均属已闭环历史独立审计，不是待恢复业务 WIP，本轮不上传、不覆盖。
 - `/tmp/relaynest-archive-review/report.md` 仍可读取；其旧 Origin Enqueue／OPUSH 待完成结论已被后续独审与准确集成取代，不得据此重复实施或再建恢复分支。
@@ -15,18 +15,24 @@
 ### 当前任务、授权与验证边界
 
 - 已集成 Alert Origin Enqueue、OPUSH Scoped Reserve、OPUSH Attempt/Result Storage、ALERT-OPUSH-WORKER-CORE，以及后续 Projection、Drop Storage、Scheduler；准确源链／canonical／审计及测试见各唯一归档。最后完成有限叶为 [A1 Begin空票据后 source/read 终止](COMPLETED.md#g5-be10-a1-source-read-termination)，canonical `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7`，不同 A01／准确 I01 PASS，无未关闭编号问题。
-- 父 BE-10-02 仍 `running`，迁移期间不运行新实施叶；当前没有在途业务实施、审计、修复、Go 测试或集成写操作。既有产品／index／Go窗口已释放，本次 Metadata 仅持本文档／根 index 排他锁，提交交接后释放。tmux `codex-test` 为只读空闲、`relaynest-backend-v2` 为 shell、`relaynest-backend` 承载本次迁移；旧停止态 Codex 及空闲 helper 原样保留，不 kill、不恢复 systemd 自动续作。
-- **A2 尚未批准、尚未实现**：Check `(false,nil)` 后 source/read 重新判定仍只是已审 P02 建议、状态 `needs_user`。A1 的精确授权仅覆盖 Begin `(nil,nil)`；Drop false 沿旧租约到期恢复，不自动扩至 Check、DND／其他拒绝补 Drop 或 mismatch 永久终止。
-- 冻结与未完成：queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口；Bot API／Webhook／main 首次接线、Provider 凭据／真实发送、生产生命周期、02-03 划界、CAS reply_to／original_reply 决策及发布按现有条目保持冻结／待决定。迁移授权不替代业务解冻。0015 已永久占用，仓库当前 SQL 为 0001～0015；0016 未分配，恢复后实际核号再排他登记。
+- 父 BE-10-02 仍 `running`。当前没有在途业务实施、代码审计、修复或 Go 测试。Metadata `/root/metadata` 仅持本文档及固定基线的隔离 worktree index 排他锁，提交交接后释放。Debian 迁移时 tmux `codex-test` 为只读空闲、`relaynest-backend-v2` 为 shell、`relaynest-backend` 承载迁移；停止态 Codex、空闲 helper 和 systemd 自动续作保持原样。
+- 2026-11-18 用户批准 A2 有限行为、02／03 分工及 A2 归档后 Bot API 首次创建接线范围。A2 的旧断言例外另待用户决定，状态仍为 `needs_user`。Bot API 接线须等 A2 完整归档与复核后再规划，当前无 ready 实施叶。[当前决定与待确认项](#be10-decisions-20261118)
+- queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
 - 已有真实验证：固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品；不能冒称新 A1 全矩阵。固定 `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7` 的 A1 实现阶段 Worker／Scheduler／Drop 普通及 race 分别 17／123、7／28、7／59 PASS，mod verify／vet／build／格式及真实锁版 Web 构建 PASS；A01／I01 新跑与精确证据复用的区别见 A1 归档。
-- **8ef 的全 server 普通／race 均 NOT_RUN**，真实 Provider、生产装配与真机未验收；后续必要组合验证须针对实际新环境和源码执行。本轮只补交接文档，不因备份重跑耗时 Go 矩阵；执行文档差异／链接、暂存白名单及提交前后源码 tree 检查，不新增业务验收结论。
+- **8ef 的全 server 普通／race 均 NOT_RUN**，真实 Provider、生产装配与真机未验收。下述 Arch 冒烟检查只验证恢复环境，A2 新测试及父组合留待对应任务验收。
 
 ### Arch Linux 恢复顺序与本地材料
 
-1. 通过 SSH 克隆 `git@github.com:ZephyrLeeX/RelayNest.git`，检出 `resume/backend-20261026`；将 `git rev-parse HEAD` 与本轮最终远程检查点对照。无需旧 recovery 分支重组，不从 main 重做、不 cherry-pick 已有成果。
-2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、本文本节、[当前剩余授权](#be10-blockers-20261116)及 A1 归档；核真实 HEAD／dirty／refs／路径锁。当前没有 ready 实施叶，优先取得 A2、02-03 划界、Bot first-create scope 的精确决定，再按授权选择一个有限叶。
+1. 在既有 Arch 根工作区核对 `git rev-parse HEAD`、工作区状态和 `resume/backend-20261026`，对照已核实基线与后续独立集成结果。
+2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前决定与待确认项](#be10-decisions-20261118)及 A1 归档，并核对路径锁。收到 A2 旧断言例外的明确答复后，先重新锁定实际基线，再按工作流单独派发 A2。
 3. 准备仓库锁版工具：Go `1.27.3`（`server/go.mod`）、Node `22.23.2`／npm `10.9.8`（`web/mise.toml`／`web/package.json`）；race 需 x86_64 本机 C 工具链及 `CGO_ENABLED=1`。先 `npm --prefix web ci --no-audit --no-fund`、`npm --prefix web run build` 生成真实 embed，再在 `server/` 获取并校验依赖；不得拿占位资源或旧 dist 代替。新环境网络／代理及依赖下载可用性须真实核验。
-4. 新建一个 Backend Orchestrator，依保存 Git 状态、权威任务文档与已集成代码接续。旧子 Agent 的会话／session ID 无法凭 GitHub 克隆恢复；重新登录 Codex／GitHub，按新环境独立准备 tmux、工具链、凭据与代理，不能假定 Debian 登录、缓存或运行进程已迁移。
+4. 由当前总调度按权威任务文档和已集成代码接续。旧子 Agent 会话、本地缓存及运行进程无法从 GitHub 恢复。
+
+#### Arch 环境实证（2026-11-18）
+
+- 环境角色 `/root/environment` 在 `32e8e1d3a28488c656778d2952a1ecf195e0baae` 验证通过。沙箱中 `.git` 独立只读挂载，宿主 btrfs 可写。用 Codex app 创建隔离 worktree，再用一次按命令批准的 `require_escalated` 写入 detached 空提交 `3d2a95adfefd75c6a19fac6c453fcd76c2655c88`，父为该基线，提交前后整棵 tree 同值。探针工作树已归档，根仍 clean，写权限仍按命令授权。
+- Go 1.27.3 发布包已按官方 SHA256 校验，二进制位于 `/home/lijx/.cache/relaynest-arch-env-20261118/go/bin/go`。Node v22.23.2／npm 10.9.8 的锁文件 `npm ci` 与 Web 构建成功，实际生成 embed 资源。Go `mod download`／`mod verify`、embed 冒烟、SQLite CGO race `TestAlertSourceReadDropUsesPositiveEvidence`、真实 TLS／SQLite `TestAssembledSyncCreateSnapshotsAndReplay` 均 PASS。
+- 首轮 `/tmp` 配额导致链接失败，专用 btrfs 缓存复验通过，首轮失败日志已保留。证据清单为 `/tmp/relaynest-arch-env-20261118/SHA256SUMS`，SHA256 为 `65a5c16c34e495343eec329270b2f56a781d6f44dca2ff27ee653c95a63877af`。检查范围限环境恢复与基线冒烟。
 
 不能从 GitHub 直接恢复的本地材料包括：Debian tmux／Agent 运行现场、认证与秘密、代理配置、Go／npm 缓存、构建产物、原始 `/tmp` 审计 overlay／夹具／测试日志及上述四份历史审计测试。必要开发状态、准确源码 SHA、测试／审计结论和限制已由本文与 COMPLETED 版本化；原始证据未上传，不宣称可在新机原字节复核，需原始材料时保留 Debian 或在新机重现。保留所有 Debian 原始树与历史 refs，本次不删除源项目、不创建第二套任务注册系统。
 
@@ -546,22 +552,39 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 - 依赖：[已完成 BE-10-01 限定服务器父组合](COMPLETED.md#g5-be10-compose)、[已完成基线 P05-01](COMPLETED.md#g2)。[READ-STORAGE事务仓储已独审／精确集成完成](COMPLETED.md#g5-be04-read-storage)，实际共享已读HTTP已在[BE04父组合](COMPLETED.md#g5-be04-compose)完成；推送策略过滤仍未完成，后包依赖须按真实范围具体核实；此前置完成不自动使整包 ready。
 - 允许范围：`server/internal/push/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
-- 当前局部边界（2026-11-17，总调度采纳有限A1完成）：仅 [`Begin(nil,nil)` 后source/read重新判定](COMPLETED.md#g5-be10-a1-source-read-termination)已获精确授权并完成，作为“无额外Drop、租约到期恢复”的唯一新增例外；Drop false仍沿旧恢复。Check false后source/read补Drop仍 `needs_user`，DND／其他拒绝补Drop及mismatch永久终止均未解冻，不把整个Backend标blocked。全生命周期source/read／DND、TOCTOU及父组合仍待收口；独立[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core)已done但未装配生产生命周期；无已核准ready的后续叶。
+- 2026-11-18 职责澄清已获批准。BE-10-02 负责以真实 HTTP、SQLite 和 fake adapter 验证资格生成、终止、租约、重试、状态恢复及必要的端到端组合。生产发送插槽、厂商 SDK／API、凭据安全管理、配置生命周期、静态装配及真实平台环境验证归 [BE-10-03](#be-10-03)。原冻结契约、外部依赖和父验收门槛继续适用。02 的验收证据仅覆盖上述本地组合，03 仍须按原门槛验证真实平台。
+- 当前后续叶见[2026-11-18 决定与待确认项](#be10-decisions-20261118)。A1 已独立归档。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
 
 消费消息事务待办，按设备合并水位、退避/期限/共享已读过滤；用途sync/alert分开、job记录会话/注册/配置版本、稳定提醒键和期限，水位合并不使旧提醒复活。重试前复核当前DND/已读/配置/注册/期限，模式或注册改变隔离旧job，同设备租约及条件状态防双worker/迟到结果污染。平台受理不是展示或已读ACK，超时为结果不确定，不自动vendor→FCM补响。
 
 先用假adapter验证框架/FCM路径，OPPO外部审核不阻该有限任务；假结果不算厂商真机通过。PUSH-D2/D3已批准切换仅未来新事件、外发在途残余和离线展示限制；本地fencing不能撤回已外发，不以批准替代P02-05验证。发送失败不回滚消息，推送耗尽不进业务failed、不保护普通历史，DND/全部已读任务不复活。
 
 <a id="be10-blockers-20261116"></a>
+<a id="be10-decisions-20261118"></a>
 
-#### 2026-11-17 A1 有限完成与当前剩余授权
+#### 2026-11-18 已批准决定与 A2 待确认项
+
+- **A2 有限行为已批准。** 仅在 OPUSH Alert Worker 的 `Check(false,nil)` 后，以原 lease、完整 expected 快照及新取得的有效时刻调用现有 `DropAlertSourceRead`。仅在事务内明确证实源消息缺失或共享已读，且身份、租约、版本及事务条件全部满足时持久终止。Drop 返回 false 时保留原租约到期恢复，零补偿、零立即重试。错误向上传播并终止本轮。有限验收覆盖租约接管、身份轮换、旧快照、并发、SQL 故障、事务回滚和恢复。原授权保留 A1 及旧断言。DND 补偿、其他拒绝的额外 Drop、mismatch 永久终止、queued／未领取窗口和未解决的 TOCTOU 仍冻结。无迁移，0016 未分配。
+- **A2 当前为 `needs_user`。** Planner `/root/a2_planner` 在固定 `32e8e1d3a28488c656778d2952a1ecf195e0baae` 确认业务行为获批，但两项旧测试的断言与该行为冲突。环境已通过，现只等待用户批准下面的最小断言例外。未派实施、未授产品或 index 写锁，尚无 A2 新测试、代码审计或集成结果。BE-10-02 仍 `running`，A1 canonical `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7` 仍 `done`。
+  - `server/internal/push/alertattemptstorage/opush_worker_fault_test.go` 的 `TestOPushAlertWorkerBeginAndCheckDenied` 有 9 个 phase 3 `false,nil` 用例，时钟次数拟由 3 改为 4。`3/error` 与 phase 2 断言原样保留。
+  - 上述 Worker 测试的 phase 3 `read`／`source`，以及 `server/internal/push/alertattemptstorage/push_scheduler_fault_test.go` 的 `TestPushSchedulerCheckDenialKeepsExistingRecovery/read`，拟将零写及相关到期恢复再发断言更新为仅目标 job 的 state 成为 `suppressed`，仅两列租约字段清空，`attempt=1`，原 fence 和其余快照保持。恢复源条件后推进到原租约到期，仍不得派发。其余旧业务断言保留，尤其 DND 拒绝仍沿旧恢复。
+  - 批准后须重新核定实际基线并登记排他锁。拟锁范围为生产文件 `server/internal/push/opush_alert_worker.go`、上述两个测试文件，以及新 `server/internal/push/alertattemptstorage/opush_worker_check_source_read_termination_test.go`。实现须独立提交、独审、准确集成并经归档复核。
+- **02／03 分工已批准。** 按 [BE-10-02](#be-10-02) 与 [BE-10-03](#be-10-03) 父节执行。冻结契约、外部依赖及父验收门槛沿用原约定。真实发送、部署、生产生命周期及凭据接线仍冻结。
+- **Bot API 首次消息的有限接线范围已批准，等待 A2 完整归档与复核。** 届时 Planner 再定精确基线、路径锁和验收，当前不并行派发或预先改 Bot。利用现有首次创建事务 hook，在同一事务内先成功写入 Sync，再写 Alert。任何一步失败都完整回滚消息、change、receipt、Sync 和 Alert。幂等重试均不得重复创建。验收覆盖首次、事务失败、SQL 故障、COMMIT 失败、幂等重试与 Sync 回归。
+  - 范围限 `server/cmd/relaynest/main.go`、新 `server/cmd/relaynest/alert_create_test.go`，确需单列故障用例时最多再增加 `server/cmd/relaynest/alert_create_fault_test.go`。Webhook 与 readiness 保持原样，生产 Worker／Scheduler 继续停用。真实 Provider、凭据、外发和已冻结的公开 API 保持现有边界。本叶无迁移。
+
+#### 2026-11-17 A1 有限完成与当时剩余授权
+
+以下为当时的历史快照，后续授权和当前状态见[2026-11-18 决定与待确认项](#be10-decisions-20261118)。
 
 - 有限A1已 `done`：[唯一完成记录、完整有限验收、6933→8ef、不同A01／准确I01及恢复失败历史](COMPLETED.md#g5-be10-a1-source-read-termination)。唯一例外仅 `Begin(nil,nil)` 后source/read重新判定；产品准确实现 `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7`，父BE-10-02仍 `running`。旧7ee全server普通／race及独立证据审查保留在下方20261116历史，不移用于新8ef；新8ef全server普通／race均NOT_RUN。
-- 当前剩余授权：Check `(false,nil)` 后source/read重新判定仅为P02建议，状态 `needs_user`，尚未批准、未创建实现叶或授写。若获精确批准，须新有限规划、实现提交、不同独审及准确集成，不能复用A1锁或验收自动放行。DND／其他拒绝补Drop／mismatch、Bot API／Webhook／main、Provider凭据／真实发送、生产生命周期、02-03划界与发布均保持冻结；0015永久占用、0016未分配。
+- 当时剩余授权：Check `(false,nil)` 后source/read重新判定仅为P02建议，状态 `needs_user`，尚未批准、未创建实现叶或授写。若获精确批准，须新有限规划、实现提交、不同独审及准确集成，不能复用A1锁或验收自动放行。DND／其他拒绝补Drop／mismatch、Bot API／Webhook／main、Provider凭据／真实发送、生产生命周期、02-03划界与发布均保持冻结；0015永久占用、0016未分配。
 - P02只读复评：Planner `/root/a1_planner`，报告 `/tmp/relaynest-be10-a1-p02-20261117/P02.md` SHA256 `2072a8cc278ebc9c755992173af28b73ff904c33b92281975b22c05bee32eef3`；不同Auditor `/root/a1_auditor` 的P02-A01 **PASS**、无编号问题，报告 `/tmp/relaynest-be10-a1-p02-audit-20261117/P02-A01.md` SHA256 `a7d2efc9bfad2d7d1a96e978a4a96ee01c23cae7c2daf362f845e4161ac3291d`。两者未Go／未重审全manifest，不是新代码审计或实施授权；父组合、queued／未领取窗口、Check拒绝与完整DND仍未收口。
 - Metadata `/root/a1_metadata` 按总调度既定结论接收根两任务文档／index唯一写锁，仅归档与本地文档checkpoint；提交交接后释放。实现／审计／集成产品路径、各index及Go窗口已释放；保留既有 `.worktrees/`，不改main／push／systemd／清树。下方20261116记录中的PENDING及旧阶段NOT_RUN为当时历史，不追溯改写。
 
 #### 2026-11-16 续接checkpoint：阻碍调查与完整本地测试
+
+以下 PENDING 与恢复指引按当时状态保留，当前执行以[2026-11-18 决定与待确认项](#be10-decisions-20261118)为准。
 
 - 恢复与实际完成范围：基线 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493`／`resume/backend-20261026`；Planner核三已归档叶的source→canonical、祖先及完整tree同值，第三canonical仍 `67569e8c6be843f57d806be6807665a76072be99`。恢复时tracked／Index clean，仅既有 `.worktrees/`，209个worktree均保留；main仍 `01c74a776b0b76fcc6616f60ae637a5a53f18384`。本轮无新代码、实现候选或代码集成，三叶不重做；父BE-10-02保持running，0015永久占用、0016未分配。
 - A／冻结调查：Planner与独立Contract Reviewer确认Begin nil／Check false不补Drop为明确合同；已有DropStorage不自动授权接线，Begin当前DND同事务终止也已完成。现有局部测试能证明取消／故障／重复Drop、旧Release和迟到结果保护，不能替代尚未实现的接线验收。**当前新代码ready=0**；以下三项已提请用户，均仍PENDING，不以无答复或“继续”推定批准。
@@ -739,6 +762,8 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 <a id="be-10-03"></a>
 
 ### BE-10-03 推送适配父收口（FCM／OPPO）
+
+- 2026-11-18 职责澄清已获批准。BE-10-03 负责生产发送插槽、厂商 SDK／API、凭据安全管理、配置生命周期、静态装配及真实平台环境验证。[BE-10-02](#be-10-02) 负责以真实 HTTP、SQLite 和 fake adapter 验证资格生成、终止、租约、重试、状态恢复及必要的端到端组合。原冻结契约、外部依赖和父验收门槛继续适用。02 的验收证据仅覆盖其本地组合，03 仍须按原门槛验证真实平台。真实发送、部署、生产生命周期及凭据接线仍冻结。
 
 - 完成追加依赖（不改变上述开工依赖）：[BE-10-03-FCM](BACKEND.md#be-10-03-fcm)、[BE-10-03-OPPO](BACKEND.md#be-10-03-oppo)；基础准备可先进行，真实全范围收口必须满足。
 
