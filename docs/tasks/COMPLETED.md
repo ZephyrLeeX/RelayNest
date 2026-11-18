@@ -28,6 +28,20 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be10-a2-source-read-termination"></a>
+
+### BE-10-02-A2 Check 拒绝后源缺失或共享已读的有限持久终止
+
+- 终态 `done`（2026-11-18）。总调度依据不同角色的 A01 独审与准确 I01 集成均 PASS，归档本有限叶。实施基线 `514969188adc2cc832ac7fdf79b6f7264add2ecc` 的 server／web tree 与 Planner 基线 `32e8e1d3a28488c656778d2952a1ecf195e0baae` 同值。实现及 canonical 为同一直接子提交 `ee62b405e567b5f86c1e9989641a8837cec1ac44`（`fix(server): 终止 Check 拒绝后的已读或缺失提醒`），准确 server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。
+- 2026-11-18 状态短历史。Planner `/root/a2_planner` 确认已批准的业务行为与两项旧测试直接冲突，`a7c18d509001dd25b62d6e71dc73037d8373d4a1` 记录 `needs_user` 等待精确例外。用户批准后，`514969188adc2cc832ac7fdf79b6f7264add2ecc` 登记 `ready`，当时未实施。总调度锁定同一基线并向 `/root/a2_implementer` 授予三路径、独立 index 和 Go 窗口后进入 `running`，实际为 Codex detached 工作树 `/home/lijx/.codex/worktrees/backend-be10-a2-check/RelayNest`。实现提交后进入 `review`，A01 PASS 后进入 `integrating`，I01 准确集成后由总调度确认 `done`。A01 无编号发现，未派 Fixer。
+- 前置依赖为 [A1](#g5-be10-a1-source-read-termination)（含 Producer、Reserve、Attempt、Worker、Projection）、[Drop Storage](#g5-be10-alert-source-read-drop-storage) 与 [Scheduler Core](#g5-be10-push-scheduler-core)。生产仅改 `server/internal/push/opush_alert_worker.go` 的 Check `(false,nil)` 分支。以原 lease、原 Reserve 完整快照和 `nextNow()` 新取得的有效第四时刻调用现有 `DropAlertSourceRead`。只有事务内确认源缺失或共享已读且身份、版本、租约、快照及事务条件成立时才持久终止。无正证据或守卫拒绝时仍沿原租约到期恢复，无补偿、无立即重试。错误向上传播并停止本轮。
+- 两个获批的旧测试路径为 `server/internal/push/alertattemptstorage/opush_worker_fault_test.go`、`server/internal/push/alertattemptstorage/push_scheduler_fault_test.go`。Worker 的 `TestOPushAlertWorkerBeginAndCheckDenied` 中九个 phase 3 Check `(false,nil)` 用例的时钟计数由 3 改为 4。其 `read`／`source` 及 `TestPushSchedulerCheckDenialKeepsExistingRecovery/read` 精确断言目标 job 仅 state 变为 `suppressed` 且两列租约置空，其他持久字段逐值保持、`attempt=1`，并验证恢复源条件后越过原租约到期也不重发或复活。其余断言保持，包括 A1、Check error、DND、其他拒绝、并发与恢复。
+- IM01 三向完整仓储验证。Go 1.27.3 下在 `server/` 执行 `go test -json -count=1 -p=1 ./internal/push/alertattemptstorage`，原生产／原断言 → 新生产／原断言 → 新生产／获批断言依次退出 0／1／0。三向各 44 顶层／325 个相同测试身份，零 skip。中间仅九个获批时钟叶、Scheduler read 叶及由子用例失败导致的两个聚合父失败。两步差异、日志、命令、输入字节证据与身份保留。
+- IM01 最终矩阵。完整仓储普通／race 各 44／325，`./internal/push` 普通／race 各 95／669，补充非入库 overlay 普通／race 各 48／361，均 PASS。补充覆盖第四次取时及重新取证、租约接管、身份／版本边界、原 Reserve 快照、并发、真实 SQL／COMMIT 故障、回滚与按原租期恢复。mod verify、vet、build、gofmt、diff 检查 PASS。Node 22.23.2／npm 10.9.8 锁版 `npm ci` 与真实 Web 构建 PASS，253 个 server／web 跟踪输入及 3 个真实 embed 字节核验。宿主证据 `/home/lijx/.cache/relaynest-arch-env-20261118/a2-implementer-evidence/SHA256SUMS` 的 SHA256 为 `056fbf64802ced966e789c21c5fb69bbaba2a4274e71eda62d36d9ad719840c0`，同目录 `matrix.json` 为 `48cc4c70c6ffabdda59cd3081fb7f3112457ee6e34b38d26727b9925ca8d0f96`。
+- A01 由独立 Auditor `/root/a2_auditor` 在 `backend-be10-a2-a01` 固定 `ee62b405e567b5f86c1e9989641a8837cec1ac44` 核生产、三向输入差异及原始测试事件，确认无回归遮掩。定向 Worker／Scheduler／Drop 普通及 race 各 31／210，补充 overlay 定向普通及 race 各 35／246，mod verify、定向 vet、全服务 build、格式及真实 embed 核验均 PASS。首次 shell 夹具在调用 Go 前遇到 zsh 只读变量，改用 bash 后记录正式结果。宿主证据 `/home/lijx/.cache/relaynest-arch-env-20261118/a2-a01-evidence/SHA256SUMS` 的 SHA256 为 `e882e2704a2e49dcff59a37b19c54fe03a6bb79fe537416668f5395e8dd3ae58`。
+- I01 由独立 Integrator `/root/a2_integrator` 在 `backend-be10-a2-i01` 核同一候选，唯一目标 `resume/backend-20261026` 从 `514969188adc2cc832ac7fdf79b6f7264add2ecc` 无冲突、准确 ff-only 到 `ee62b405e567b5f86c1e9989641a8837cec1ac44`。新跑完整仓储普通 44／325、定向 race 31／210、完整 push 普通 95／669、补充 overlay 定向普通／race 各 35／246、mod verify／vet／build／格式／diff 均 PASS。完整仓储与 push 的 race 是同一候选上的实施阶段实测，经 I01 核证复用。I01 后根工作区 clean，实施、审计和集成的三棵隔离树均归档，相关锁已释放。宿主证据 `/home/lijx/.cache/relaynest-arch-env-20261118/a2-i01-evidence/SHA256SUMS` 的 SHA256 为 `cf1203fc866d4c152bce710531fa3bf0271807635e4adf9d9b1ea07f01da7413`。
+- 父 [BE-10-02](BACKEND.md#be-10-02) 仍 `running`。全服务普通及 race、实际 Provider、真机、生产生命周期、部署、父组合验收及 Bot API 首次接线均 NOT_RUN。DND 补偿、其他拒绝的额外 Drop、mismatch 永久终止、queued／未领取窗口及未解决的 TOCTOU 沿既定边界。0015 已永久占用，0016 未分配。Bot API 仅在本归档准确集成并完成独立复核后按 [既有授权](BACKEND.md#be10-decisions-20261118) 进入规划。
+
 <a id="g5-be10-a1-source-read-termination"></a>
 
 ### BE-10-02-A1 Begin空票据后source/read有限持久终止

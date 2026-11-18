@@ -12,19 +12,19 @@ Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件
 - 根 tracked／index 原为 clean，仅未跟踪 `.worktrees/`；全部活跃／未闭环任务未发现待保存的未提交业务实现。临时历史 worktree 的受控文件删除原样保留；四份未跟踪文件分别为 `/tmp/relaynest-be10-alert-policy-audit-a01/server/internal/push/alert_policy_a01_test.go`、`/tmp/relaynest-be10-alert-policy-reason-audit-a01/server/internal/push/alert_policy_reason_a01_test.go`、`/tmp/relaynest-be10-sync-scoped-reserve-a01/server/internal/push/a01_independent_test.go`、`/tmp/relaynest-be10-sync-worker-a01/server/internal/push/sync_worker_a01_test.go`，均属已闭环历史独立审计，不是待恢复业务 WIP，本轮不上传、不覆盖。
 - `/tmp/relaynest-archive-review/report.md` 仍可读取；其旧 Origin Enqueue／OPUSH 待完成结论已被后续独审与准确集成取代，不得据此重复实施或再建恢复分支。
 
+- Debian 迁移时 tmux `codex-test` 为只读空闲、`relaynest-backend-v2` 为 shell、`relaynest-backend` 承载迁移。迁移期间停止态 Codex、空闲 helper 和 systemd 自动续作保持原样。
+
 ### 当前任务、授权与验证边界
 
-- 已集成 Alert Origin Enqueue、OPUSH Scoped Reserve、OPUSH Attempt/Result Storage、ALERT-OPUSH-WORKER-CORE，以及后续 Projection、Drop Storage、Scheduler；准确源链／canonical／审计及测试见各唯一归档。最后完成有限叶为 [A1 Begin空票据后 source/read 终止](COMPLETED.md#g5-be10-a1-source-read-termination)，canonical `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7`，不同 A01／准确 I01 PASS，无未关闭编号问题。
-- 父 BE-10-02 仍 `running`。本次只登记 A2 有限开工，提交时尚无在途业务实施、代码审计、修复或 Go 测试。Metadata `/root/a2_admission_metadata` 在既有 `backend-20261118-metadata` detached 工作树仅持本文档与该树 index 的排他写锁，提交交接即释放。Debian 迁移时 tmux `codex-test` 为只读空闲、`relaynest-backend-v2` 为 shell、`relaynest-backend` 承载迁移；停止态 Codex、空闲 helper 和 systemd 自动续作保持原样。
-- 2026-11-18 用户已批准 A2 有限行为及旧断言的最小例外。A2 登记为 `ready`，由总调度核实本次登记集成和实施工作树后单独派发。02／03 分工及 A2 归档后 Bot API 首次创建接线范围沿用已批准决定。[当前决定与 A2 有限开工](#be10-decisions-20261118)
+- A2 的准确产品集成检查点为 `resume/backend-20261026@ee62b405e567b5f86c1e9989641a8837cec1ac44`，server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。[A2 完整归档](COMPLETED.md#g5-be10-a2-source-read-termination) 记录三向验证、A01 独审及 I01 集成。[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 及此前有限叶的完整证据见各自归档。
+- 父 BE-10-02 仍 `running`。已批准的 Bot API 首次创建接线须等 A2 归档准确集成并完成独立复核后进入 Planner。[当前授权与后续门槛](#be10-decisions-20261118)
 - queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
-- 已有真实验证：固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品；不能冒称新 A1 全矩阵。固定 `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7` 的 A1 实现阶段 Worker／Scheduler／Drop 普通及 race 分别 17／123、7／28、7／59 PASS，mod verify／vet／build／格式及真实锁版 Web 构建 PASS；A01／I01 新跑与精确证据复用的区别见 A1 归档。
-- **8ef 的全 server 普通／race 均 NOT_RUN**，真实 Provider、生产装配与真机未验收。下述 Arch 冒烟检查只验证恢复环境，A2 新测试及父组合留待对应任务验收。
+- 固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品。A1 与 A2 的全 server 普通及 race 均 NOT_RUN；部分矩阵、真实 embed 和证据复用的范围见各自归档。下述 Arch 冒烟检查的范围为恢复环境。
 
 ### Arch Linux 恢复顺序与本地材料
 
 1. 在既有 Arch 根工作区核对 `git rev-parse HEAD`、工作区状态和 `resume/backend-20261026`，对照已核实基线与后续独立集成结果。
-2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前决定与 A2 有限开工](#be10-decisions-20261118)及 A1 归档。确认登记提交已准确集成、A2 固定基线及隔离工作树可用，再按排他路径单独派发 A2。
+2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前授权与后续门槛](#be10-decisions-20261118)及 [A2 归档](COMPLETED.md#g5-be10-a2-source-read-termination)，核对实际归档集成和独立复核，再单独派发 Bot API 首次接线规划。
 3. 准备仓库锁版工具：Go `1.27.3`（`server/go.mod`）、Node `22.23.2`／npm `10.9.8`（`web/mise.toml`／`web/package.json`）；race 需 x86_64 本机 C 工具链及 `CGO_ENABLED=1`。先 `npm --prefix web ci --no-audit --no-fund`、`npm --prefix web run build` 生成真实 embed，再在 `server/` 获取并校验依赖；不得拿占位资源或旧 dist 代替。新环境网络／代理及依赖下载可用性须真实核验。
 4. 由当前总调度按权威任务文档和已集成代码接续。旧子 Agent 会话、本地缓存及运行进程无法从 GitHub 恢复。
 
@@ -546,14 +546,14 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-10-02 Hub 推送待办合并与调度
 
-- 证据与交接：总调度采纳有限拆分，首叶 [PENDING-READ](COMPLETED.md#g5-be10-pending-read) 已done；[JOB-STORAGE](COMPLETED.md#g5-be10-job-storage) 兼容模型／内部预留亦已done、0011永久占用；[SYNC-CREATE-HTTP](COMPLETED.md#g5-be10-sync-create-http)真实生产者亦已done；[SYNC-LEASE-CHECK](#be-10-02-sync-lease-check)可信Tx只读复核已done；[SYNC-ATTEMPT-RESULT](#be-10-02-sync-attempt-result)有限内部尝试／结果叶已done；[SYNC-POSTCOMMIT-ATTEMPT-CHECK](#be-10-02-sync-postcommit-attempt-check)只读叶done；[SYNC-SCOPED-RESERVE](#be-10-02-sync-scoped-reserve)限定预留叶done；[SYNC-WORKER-CORE](#be-10-02-sync-worker-core)有限假adapter叶done；[ALERT-POLICY-READ](#be-10-02-alert-policy-read)只读策略叶done；[ALERT-POLICY-REASON](#be-10-02-alert-policy-reason)typed前置叶done；[ALERT-LEASE-CHECK](#be-10-02-alert-lease-check)只读租约叶done；[ALERT-DND-DROP-STORAGE](#be-10-02-alert-dnd-drop-storage)有限终止叶done、0014永久占用；[SYNC-ENQUEUE-WATERMARK-MERGE](#be-10-02-sync-enqueue-watermark-merge)有限归并叶done；[ALERT-ORIGIN-ENQUEUE-TX](COMPLETED.md#g5-be10-alert-origin-enqueue-tx)原始资格有限叶已done；[ALERT-OPUSH-SCOPED-RESERVE](COMPLETED.md#g5-be10-alert-opush-scoped-reserve)限定预留叶亦已done；[ALERT-OPUSH-ATTEMPT-STORAGE](COMPLETED.md#g5-be10-alert-opush-attempt-storage)内部持久尝试／结果叶亦已done；[ALERT-OPUSH-WORKER-CORE](COMPLETED.md#g5-be10-alert-opush-worker-core)有限fake-only叶亦已done；[ALERT-SOURCE-READ-PROJECTION](COMPLETED.md#g5-be10-alert-source-read-projection)私有只读原因投影叶已done；[ALERT-SOURCE-READ-DROP-STORAGE](COMPLETED.md#g5-be10-alert-source-read-drop-storage)独立持久终止仓储叶已done；[PUSH-SCHEDULER-CORE](COMPLETED.md#g5-be10-push-scheduler-core)内部串行周期叶已done；[A1](COMPLETED.md#g5-be10-a1-source-read-termination)仅Begin nil后的source/read实际终止已done，其他窗口／生产生命周期接线仍未完成，0015永久占用、0016未分配，产品／Go锁释放；完整调度／发送等父范围仍未完成。父原完整范围、依赖和验收保留。首叶已完成源检查／不同独审及准确新组合I01，不将父包或未来发送能力标完成。
+- 证据与交接：总调度采纳有限拆分，首叶 [PENDING-READ](COMPLETED.md#g5-be10-pending-read) 已done；[JOB-STORAGE](COMPLETED.md#g5-be10-job-storage) 兼容模型／内部预留亦已done、0011永久占用；[SYNC-CREATE-HTTP](COMPLETED.md#g5-be10-sync-create-http)真实生产者亦已done；[SYNC-LEASE-CHECK](#be-10-02-sync-lease-check)可信Tx只读复核已done；[SYNC-ATTEMPT-RESULT](#be-10-02-sync-attempt-result)有限内部尝试／结果叶已done；[SYNC-POSTCOMMIT-ATTEMPT-CHECK](#be-10-02-sync-postcommit-attempt-check)只读叶done；[SYNC-SCOPED-RESERVE](#be-10-02-sync-scoped-reserve)限定预留叶done；[SYNC-WORKER-CORE](#be-10-02-sync-worker-core)有限假adapter叶done；[ALERT-POLICY-READ](#be-10-02-alert-policy-read)只读策略叶done；[ALERT-POLICY-REASON](#be-10-02-alert-policy-reason)typed前置叶done；[ALERT-LEASE-CHECK](#be-10-02-alert-lease-check)只读租约叶done；[ALERT-DND-DROP-STORAGE](#be-10-02-alert-dnd-drop-storage)有限终止叶done、0014永久占用；[SYNC-ENQUEUE-WATERMARK-MERGE](#be-10-02-sync-enqueue-watermark-merge)有限归并叶done；[ALERT-ORIGIN-ENQUEUE-TX](COMPLETED.md#g5-be10-alert-origin-enqueue-tx)原始资格有限叶已done；[ALERT-OPUSH-SCOPED-RESERVE](COMPLETED.md#g5-be10-alert-opush-scoped-reserve)限定预留叶亦已done；[ALERT-OPUSH-ATTEMPT-STORAGE](COMPLETED.md#g5-be10-alert-opush-attempt-storage)内部持久尝试／结果叶亦已done；[ALERT-OPUSH-WORKER-CORE](COMPLETED.md#g5-be10-alert-opush-worker-core)有限fake-only叶亦已done；[ALERT-SOURCE-READ-PROJECTION](COMPLETED.md#g5-be10-alert-source-read-projection)私有只读原因投影叶已done；[ALERT-SOURCE-READ-DROP-STORAGE](COMPLETED.md#g5-be10-alert-source-read-drop-storage)独立持久终止仓储叶已done；[PUSH-SCHEDULER-CORE](COMPLETED.md#g5-be10-push-scheduler-core)内部串行周期叶已done；[A1](COMPLETED.md#g5-be10-a1-source-read-termination)和[A2](COMPLETED.md#g5-be10-a2-source-read-termination)见各自归档，其他窗口／生产生命周期接线仍未完成，0015永久占用、0016未分配，产品／Go锁释放；完整调度／发送等父范围仍未完成。父原完整范围、依赖和验收保留。首叶已完成源检查／不同独审及准确新组合I01，不将父包或未来发送能力标完成。
 
 - 旧ID：`P09-02`；类型：有限分拆收口（不整组派发）；状态：`running`（首叶PENDING-READ有限legacy只读已done，其余父验收仍未完成，父完整运行时尚未完成）。
 - 依赖：[已完成 BE-10-01 限定服务器父组合](COMPLETED.md#g5-be10-compose)、[已完成基线 P05-01](COMPLETED.md#g2)。[READ-STORAGE事务仓储已独审／精确集成完成](COMPLETED.md#g5-be04-read-storage)，实际共享已读HTTP已在[BE04父组合](COMPLETED.md#g5-be04-compose)完成；推送策略过滤仍未完成，后包依赖须按真实范围具体核实；此前置完成不自动使整包 ready。
 - 允许范围：`server/internal/push/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
 - 2026-11-18 职责澄清已获批准。BE-10-02 负责以真实 HTTP、SQLite 和 fake adapter 验证资格生成、终止、租约、重试、状态恢复及必要的端到端组合。生产发送插槽、厂商 SDK／API、凭据安全管理、配置生命周期、静态装配及真实平台环境验证归 [BE-10-03](#be-10-03)。原冻结契约、外部依赖和父验收门槛继续适用。02 的验收证据仅覆盖上述本地组合，03 仍须按原门槛验证真实平台。
-- 当前后续叶见[2026-11-18 决定与 A2 有限开工](#be10-decisions-20261118)。A1 已独立归档。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
+- 后续 Bot API 规划门槛见[2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
 
 消费消息事务待办，按设备合并水位、退避/期限/共享已读过滤；用途sync/alert分开、job记录会话/注册/配置版本、稳定提醒键和期限，水位合并不使旧提醒复活。重试前复核当前DND/已读/配置/注册/期限，模式或注册改变隔离旧job，同设备租约及条件状态防双worker/迟到结果污染。平台受理不是展示或已读ACK，超时为结果不确定，不自动vendor→FCM补响。
 
@@ -562,23 +562,16 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>
 
-#### 2026-11-18 已批准决定与 A2 有限开工
+#### 2026-11-18 当前授权与后续门槛
 
-- **BE-10-02-A2 `needs_user` → `ready`（2026-11-18）。** Planner `/root/a2_planner` 在 `32e8e1d3a28488c656778d2952a1ecf195e0baae` 确认原业务授权和两项旧测试的直接冲突。当时仅待测试例外，未派实施或授予写锁。用户现已批准下述最小例外，Arch 与 Go 1.27.3 环境已独立核验通过。父 BE-10-02 仍 `running`，A1 仍 `done`。
-- **生产范围。** 仅改 `server/internal/push/opush_alert_worker.go` 的 Check 后 `(false,nil)` 分支，以原 lease、Reserve 返回的完整原快照及 `nextNow()` 新取得的有效时刻调用现有 `DropAlertSourceRead`。仅在事务内明确证实源消息缺失或共享已读，且身份、租约、版本及事务条件全部满足时持久终止。Drop 返回 false 时保留原租约到期恢复，零补偿、零立即重试。错误向上传播并终止本轮。DND 补偿、其他拒绝的额外 Drop、mismatch 永久终止、queued／未领取窗口及未解决的 TOCTOU 继续冻结。无迁移，0016 未分配。
-- **仅批准以下两个旧测试的直接冲突断言。**
-  - `server/internal/push/alertattemptstorage/opush_worker_fault_test.go` 的 `TestOPushAlertWorkerBeginAndCheckDenied` 中，9 个 phase 3 `Check(false,nil)` 用例的时钟调用次数从 3 改为 4，保留对取时顺序和时刻有效性的要求。
-  - 上述 Worker 测试的 phase 3 `read`／`source`，以及 `server/internal/push/alertattemptstorage/push_scheduler_fault_test.go` 的 `TestPushSchedulerCheckDenialKeepsExistingRecovery/read`，严格断言只有目标 job 的 state 变为 `suppressed`、两列租约值置空，所有其他持久字段逐值保持，`attempt=1`。恢复源条件后跨过原租约到期时间，仍不得重发或复活。
-  - 所有其余旧断言保持，包括错误、A1（phase 2）、DND／其他拒绝和并发安全。禁止删除或跳过用例、扩大容差或用模糊匹配替换精确断言。补充验收仅用 `/tmp` 证据或 Go overlay，保留原用例，不新增仓库测试文件。如需其他源码或测试路径，实施前另行申请。
-- **基线、依赖与占用。** 实施基线为本次有限开工登记提交的实际 SHA，待独立核验、准确集成后锁定。其产品树须与 `32e8e1d3a28488c656778d2952a1ecf195e0baae` 同值。已集成依赖见 [A1](COMPLETED.md#g5-be10-a1-source-read-termination) `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7`（含已集成的 Producer、Reserve、Attempt、Worker、Projection 前置）、[Drop Storage](COMPLETED.md#g5-be10-alert-source-read-drop-storage) `b02d1b9334d09f8832a5b53b3d1d13a1be360a69` 和 [Scheduler Core](COMPLETED.md#g5-be10-push-scheduler-core) `67569e8c6be843f57d806be6807665a76072be99`。由总调度核实计划使用的 `backend-be10-a2-check` detached 实施工作树及其实际 HEAD，随后向预定 Implementer `/root/a2_implementer` 单独授予上述一生产路径、两旧测试路径、实施工作树 index 和本轮 Go 窗口的排他占用，实际派发后补角色与工作树记录。提交交接后释放实施写锁。
-- **实施证据与闭环。** 先保留新生产代码配旧原断言的实际失败，再保留新生产代码配新批准断言的实际通过。两轮均保存准确受测输入、命令／环境、完整日志、退出状态及测试身份。有限验收覆盖时序、租约接管、身份轮换、旧快照、并发、SQL 故障、事务回滚和恢复，原 Worker／Scheduler／Drop 家族普通及 race 与相关静态检查按实施计划验证。实现单独提交，交不同 Auditor 固定 SHA 核验全部差异及前后证据，专门确认无回归遮掩。需要修复时由 Fixer 按编号处理并交新 SHA 重审。通过后由 Integrator 执行 I01 准确组合检查，最后由 Metadata 归档与复核。本次登记尚无 A2 业务测试、代码审计或集成结果。
+- [A2 的有限范围、状态历史与验收证据](COMPLETED.md#g5-be10-a2-source-read-termination)。
 - **02／03 分工已批准。** 按 [BE-10-02](#be-10-02) 与 [BE-10-03](#be-10-03) 父节执行。冻结契约、外部依赖及父验收门槛沿用原约定。真实发送、部署、生产生命周期及凭据接线仍冻结。
-- **Bot API 首次消息的有限接线范围已批准，等待 A2 完整归档与复核。** 届时 Planner 再定精确基线、路径锁和验收，当前不并行派发或预先改 Bot。利用现有首次创建事务 hook，在同一事务内先成功写入 Sync，再写 Alert。任何一步失败都完整回滚消息、change、receipt、Sync 和 Alert。幂等重试均不得重复创建。验收覆盖首次、事务失败、SQL 故障、COMMIT 失败、幂等重试与 Sync 回归。
+- **Bot API 首次消息的有限接线范围已批准，等待 A2 归档准确集成并完成独立复核。** 届时 Planner 再定精确基线、路径锁和验收，当前不并行派发或预先改 Bot。利用现有首次创建事务 hook，在同一事务内先成功写入 Sync，再写 Alert。任何一步失败都完整回滚消息、change、receipt、Sync 和 Alert。幂等重试均不得重复创建。验收覆盖首次、事务失败、SQL 故障、COMMIT 失败、幂等重试与 Sync 回归。
   - 范围限 `server/cmd/relaynest/main.go`、新 `server/cmd/relaynest/alert_create_test.go`，确需单列故障用例时最多再增加 `server/cmd/relaynest/alert_create_fault_test.go`。Webhook 与 readiness 保持原样，生产 Worker／Scheduler 继续停用。真实 Provider、凭据、外发和已冻结的公开 API 保持现有边界。本叶无迁移。
 
 #### 2026-11-17 A1 有限完成与当时剩余授权
 
-以下为当时的历史快照，后续授权和当前状态见[2026-11-18 决定与 A2 有限开工](#be10-decisions-20261118)。
+以下为当时的历史快照，后续授权和当前状态见[2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)。
 
 - 有限A1已 `done`：[唯一完成记录、完整有限验收、6933→8ef、不同A01／准确I01及恢复失败历史](COMPLETED.md#g5-be10-a1-source-read-termination)。唯一例外仅 `Begin(nil,nil)` 后source/read重新判定；产品准确实现 `8ef28b9e8ead5aee4288cbb2bf91b2551c08f1a7`，父BE-10-02仍 `running`。旧7ee全server普通／race及独立证据审查保留在下方20261116历史，不移用于新8ef；新8ef全server普通／race均NOT_RUN。
 - 当时剩余授权：Check `(false,nil)` 后source/read重新判定仅为P02建议，状态 `needs_user`，尚未批准、未创建实现叶或授写。若获精确批准，须新有限规划、实现提交、不同独审及准确集成，不能复用A1锁或验收自动放行。DND／其他拒绝补Drop／mismatch、Bot API／Webhook／main、Provider凭据／真实发送、生产生命周期、02-03划界与发布均保持冻结；0015永久占用、0016未分配。
@@ -587,7 +580,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 #### 2026-11-16 续接checkpoint：阻碍调查与完整本地测试
 
-以下 PENDING 与恢复指引按当时状态保留，当前执行以[2026-11-18 决定与 A2 有限开工](#be10-decisions-20261118)为准。
+以下 PENDING 与恢复指引按当时状态保留，当前执行以[2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)为准。
 
 - 恢复与实际完成范围：基线 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493`／`resume/backend-20261026`；Planner核三已归档叶的source→canonical、祖先及完整tree同值，第三canonical仍 `67569e8c6be843f57d806be6807665a76072be99`。恢复时tracked／Index clean，仅既有 `.worktrees/`，209个worktree均保留；main仍 `01c74a776b0b76fcc6616f60ae637a5a53f18384`。本轮无新代码、实现候选或代码集成，三叶不重做；父BE-10-02保持running，0015永久占用、0016未分配。
 - A／冻结调查：Planner与独立Contract Reviewer确认Begin nil／Check false不补Drop为明确合同；已有DropStorage不自动授权接线，Begin当前DND同事务终止也已完成。现有局部测试能证明取消／故障／重复Drop、旧Release和迟到结果保护，不能替代尚未实现的接线验收。**当前新代码ready=0**；以下三项已提请用户，均仍PENDING，不以无答复或“继续”推定批准。
@@ -646,7 +639,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 #### BE-10-02-ALERT-OPUSH-WORKER-CORE 完整opush alert内部单步假adapter编排
 
-已完成有限fake-only叶：[完整规划／范围／接口／验收、source、不同A01 PASS与准确I01及全部历史限制](COMPLETED.md#g5-be10-alert-opush-worker-core)。准确canonical `bff95e13890a1d2759ba834b4672745a31ae7eb1`；四新增路径，生产117／测试748行，动态结果按stage精确复用，非最终whole／完整race新跑或CI。0015永久占用、0016未分配，本叶无DDL，产品／index／Go锁已释放。只内部真实仓储单步fake编排，不接main／HTTP／SDK／真实send／平台激活；Begin后Check false仍可leased到期恢复，全时段DND／永久source-read终止、TOCTOU与最终真实发送仍父缺口，父BE-10-02／Android global未完成，CAS reply待决。
+已完成有限fake-only叶：[完整规划／范围／接口／验收、source、不同A01 PASS与准确I01及全部历史限制](COMPLETED.md#g5-be10-alert-opush-worker-core)。准确canonical `bff95e13890a1d2759ba834b4672745a31ae7eb1`；四新增路径，生产117／测试748行，动态结果按stage精确复用，非最终whole／完整race新跑或CI。0015永久占用、0016未分配，本叶无DDL，产品／index／Go锁已释放。只内部真实仓储单步fake编排，不接main／HTTP／SDK／真实send／平台激活；原 Check 拒绝的到期恢复路径有 [A2](COMPLETED.md#g5-be10-a2-source-read-termination) 批准的有限终止例外。全时段 DND／source-read 终止、TOCTOU 与最终真实发送仍为父范围缺口，父BE-10-02／Android global未完成，CAS reply待决。
 
 <a id="be10-next-r01"></a>
 
