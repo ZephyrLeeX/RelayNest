@@ -202,6 +202,7 @@ func TestPushSchedulerCheckDenialKeepsExistingRecovery(t *testing.T) {
 			defer cancel()
 			phases, sc, ac := 0, 0, 0
 			var before string
+			var original map[string][]any
 			s, a := schedulerWorkers(f, func() time.Time {
 				sc++
 				if sc == 2 {
@@ -217,6 +218,9 @@ func TestPushSchedulerCheckDenialKeepsExistingRecovery(t *testing.T) {
 						exec(t, other, `INSERT INTO bot_read_states(bot_id,read_seq,updated_at)VALUES(?,?,?) ON CONFLICT(bot_id) DO UPDATE SET read_seq=excluded.read_seq`, j.BotID, j.BotSeq, now.Format(stamp))
 					}
 					before = database(t, f.store)
+					if mode == "read" {
+						original = rows(t, f.store)
+					}
 				}
 				return now
 			}, func(context.Context, push.SyncEnvelope) (push.SyncOutcome, error) {
@@ -226,12 +230,24 @@ func TestPushSchedulerCheckDenialKeepsExistingRecovery(t *testing.T) {
 				ac++
 				return push.AlertAccepted, nil
 			})
-			if err := push.NewPushScheduler(s, a, time.Millisecond).Run(c); !errors.Is(err, context.Canceled) || ac != 0 || before != database(t, f.store) {
-				t.Fatal("scheduler changed readonly refusal", err, ac)
+			if err := push.NewPushScheduler(s, a, time.Millisecond).Run(c); !errors.Is(err, context.Canceled) || ac != 0 {
+				t.Fatal("scheduler changed refusal", err, ac)
 			}
 			held := read(t, f, j.ID)
-			if held.State != "leased" || held.Attempt != 1 || held.Snapshot != j {
-				t.Fatal("Check denial performed extra Drop", held)
+			if mode == "read" {
+				oldRow := fmt.Sprintf("%#v", original[j.ID])
+				sourceReadProjection(t, f, j.ID, original)
+				want := strings.Replace(before, oldRow, fmt.Sprintf("%#v", original[j.ID]), 1)
+				if want == before || database(t, f.store) != want || held.State != "suppressed" || held.Attempt != 1 || held.Snapshot != j {
+					t.Fatal("Check read altered unexpected persistent fields", held)
+				}
+			} else {
+				if before != database(t, f.store) {
+					t.Fatal("scheduler changed readonly refusal")
+				}
+				if held.State != "leased" || held.Attempt != 1 || held.Snapshot != j {
+					t.Fatal("Check denial performed extra Drop", held)
+				}
 			}
 			if mode == "dnd" {
 				f.configure(t, configuration())
@@ -255,6 +271,13 @@ func TestPushSchedulerCheckDenialKeepsExistingRecovery(t *testing.T) {
 				ac++
 				return push.AlertAccepted, nil
 			})
+			if mode == "read" {
+				before = database(t, f.store)
+				if err := push.NewPushScheduler(s, a, time.Millisecond).Run(c); !errors.Is(err, context.Canceled) || ac != 0 || database(t, f.store) != before {
+					t.Fatal("scheduler revived suppressed read after expiry", err, ac)
+				}
+				return
+			}
 			if err := push.NewPushScheduler(s, a, time.Millisecond).Run(c); !errors.Is(err, context.Canceled) || ac != 1 || read(t, f, j.ID).State != "accepted" || !reflect.DeepEqual(read(t, f, j.ID).Snapshot, j) {
 				t.Fatal("existing expiry recovery changed", err, ac)
 			}

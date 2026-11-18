@@ -88,6 +88,10 @@ func TestOPushAlertWorkerBeginAndCheckDenied(t *testing.T) {
 				other := opushOther(t, f)
 				clocks, calls := 0, 0
 				var before string
+				var original map[string][]any
+				if phase == 3 && mode == "source" {
+					exec(t, other, `CREATE TABLE saved_check_source AS SELECT * FROM messages WHERE id=?`, j.MessageID)
+				}
 				clock := func() time.Time {
 					clocks++
 					if clocks == phase {
@@ -122,6 +126,9 @@ func TestOPushAlertWorkerBeginAndCheckDenied(t *testing.T) {
 						if mode != "error" {
 							before = database(t, f.store)
 						}
+						if phase == 3 && (mode == "read" || mode == "source") {
+							original = rows(t, f.store)
+						}
 					}
 					return n
 				}
@@ -133,6 +140,9 @@ func TestOPushAlertWorkerBeginAndCheckDenied(t *testing.T) {
 				wantClocks := phase
 				if phase == 2 && mode != "error" {
 					wantClocks = 3
+				}
+				if phase == 3 && mode != "error" {
+					wantClocks = 4
 				}
 				if (e != nil) != (mode == "error") || got != (push.OPushAlertStepResult{}) || calls != 0 || clocks != wantClocks {
 					t.Fatal("denial", got, e, calls, clocks)
@@ -166,21 +176,35 @@ func TestOPushAlertWorkerBeginAndCheckDenied(t *testing.T) {
 					}
 					return
 				}
+				if phase == 3 && (mode == "read" || mode == "source") {
+					oldRow := fmt.Sprintf("%#v", original[j.ID])
+					sourceReadProjection(t, f, j.ID, original)
+					want := strings.Replace(before, oldRow, fmt.Sprintf("%#v", original[j.ID]), 1)
+					if want == before || database(t, f.store) != want || read(t, f, j.ID).Attempt != 1 {
+						t.Fatal("Check source/read altered unexpected persistent fields")
+					}
+					if mode == "source" {
+						exec(t, other, `INSERT INTO messages SELECT * FROM saved_check_source`)
+					} else {
+						exec(t, other, `UPDATE bot_read_states SET read_seq=0`)
+					}
+					n = n.Add(time.Minute)
+					before = database(t, f.store)
+					if again, e := w.Step(ctx); e != nil || again != (push.OPushAlertStepResult{}) || calls != 0 || database(t, f.store) != before {
+						t.Fatal("Check source/read revived after expiry", again, e, calls)
+					}
+					return
+				}
 				if before != database(t, f.store) {
 					t.Fatal("Check/denied Begin wrote")
 				}
-				// Begin 后的策略拒绝不补做永久 Drop：仍持原 lease，恢复期后可能再次取得资格。
-				if phase == 3 && (mode == "dnd" || mode == "read") {
+				// Begin 后命中 DND 仍保留原租约，恢复期后可以再次取得资格。
+				if phase == 3 && mode == "dnd" {
 					after := read(t, f, j.ID)
 					if after.State != "leased" || after.Attempt != 1 {
 						t.Fatal("readonly refusal lost lease", after)
 					}
-					if mode == "dnd" {
-						f.configure(t, configuration())
-					} else {
-						// 只在 fixture 人工还原已有状态，验证只读 Check 未写永久终止标记。
-						exec(t, other, `UPDATE bot_read_states SET read_seq=0`)
-					}
+					f.configure(t, configuration())
 					n = n.Add(time.Minute)
 					if again, e := w.Step(ctx); e != nil || !again.Dispatched || !again.Applied || calls != 1 {
 						t.Fatal("existing recovery rule", again, e, calls)

@@ -79,11 +79,20 @@ func (w *OPushAlertWorker) Step(ctx context.Context) (result OPushAlertStepResul
 		return result, err
 	}
 	current, err := w.repository.CheckAlertAttempt(ctx, held[0].Lease, *ticket, now)
-	if err != nil || !current {
+	if err != nil {
+		return result, err
+	}
+	if !current {
+		// 用新时刻和 Reserve 的原快照在独立事务中确认源缺失或共享已读。
+		// 没有正证据时保留原租约，交由既有到期恢复处理。
+		now, err = nextNow()
+		if err != nil {
+			return result, err
+		}
+		_, err = w.repository.DropAlertSourceRead(ctx, held[0].Lease, held[0].Job.Snapshot, now)
 		return result, err
 	}
 	// Check 的只读事务已完成；adapter 不持有任何数据库事务或票据。
-	// Check 拒绝不补做 Drop；Begin 后的 DND／共享已读变化仍沿既有到期恢复。
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
