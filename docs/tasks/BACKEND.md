@@ -17,14 +17,14 @@ Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件
 ### 当前任务、授权与验证边界
 
 - A2 的准确产品集成检查点为 `resume/backend-20261026@ee62b405e567b5f86c1e9989641a8837cec1ac44`，server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。[A2 完整归档](COMPLETED.md#g5-be10-a2-source-read-termination) 记录三向验证、A01 独审及 I01 集成。[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 及此前有限叶的完整证据见各自归档。
-- 父 BE-10-02 仍 `running`。A2 归档已准确集成并经独立复核。已批准的 [Bot API 首次创建接线](#be-10-02-bot-api-alert-create) 经 Planner 核准后登记为 `ready`。
+- 当前产品集成检查点为 `resume/backend-20261026@bcc5d4733744b0911f2a7eed2c7a4a27891851ac`，server tree `f9da567646f9696ab24dd020801d1207d3429ac1`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。Bot API 首次创建的有限验收见 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`。
 - queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
 - 固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品。A1 与 A2 的全 server 普通及 race 均 NOT_RUN；部分矩阵、真实 embed 和证据复用的范围见各自归档。下述 Arch 冒烟检查的范围为恢复环境。
 
 ### Arch Linux 恢复顺序与本地材料
 
 1. 在既有 Arch 根工作区核对 `git rev-parse HEAD`、工作区状态和 `resume/backend-20261026`，对照已核实基线与后续独立集成结果。
-2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前授权与后续门槛](#be10-decisions-20261118)及 [A2 归档](COMPLETED.md#g5-be10-a2-source-read-termination)，核对实际归档集成和独立复核。核准 [Bot API 首次接线登记](#be-10-02-bot-api-alert-create) 的准确本地集成后，按该叶的基线和锁单独派发实施。
+2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前授权与后续门槛](#be10-decisions-20261118)、[A2 归档](COMPLETED.md#g5-be10-a2-source-read-termination)及 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)，核对实际归档集成和独立复核，再以准确产品基线开展 BE-10-02 剩余范围的只读复评。
 3. 准备仓库锁版工具：Go `1.27.3`（`server/go.mod`）、Node `22.23.2`／npm `10.9.8`（`web/mise.toml`／`web/package.json`）；race 需 x86_64 本机 C 工具链及 `CGO_ENABLED=1`。先 `npm --prefix web ci --no-audit --no-fund`、`npm --prefix web run build` 生成真实 embed，再在 `server/` 获取并校验依赖；不得拿占位资源或旧 dist 代替。新环境网络／代理及依赖下载可用性须真实核验。
 4. 由当前总调度按权威任务文档和已集成代码接续。旧子 Agent 会话、本地缓存及运行进程无法从 GitHub 恢复。
 
@@ -553,7 +553,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 - 允许范围：`server/internal/push/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
 - 2026-11-18 职责澄清已获批准。BE-10-02 负责以真实 HTTP、SQLite 和 fake adapter 验证资格生成、终止、租约、重试、状态恢复及必要的端到端组合。生产发送插槽、厂商 SDK／API、凭据安全管理、配置生命周期、静态装配及真实平台环境验证归 [BE-10-03](#be-10-03)。原冻结契约、外部依赖和父验收门槛继续适用。02 的验收证据仅覆盖上述本地组合，03 仍须按原门槛验证真实平台。
-- 当前可派发的有限叶为 [BE-10-02-BOT-API-ALERT-CREATE](#be-10-02-bot-api-alert-create)，授权见 [2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
+- [2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)继续适用。下一步为剩余范围只读复评，新增实施须按现有授权和准入规则登记。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
 
 消费消息事务待办，按设备合并水位、退避/期限/共享已读过滤；用途sync/alert分开、job记录会话/注册/配置版本、稳定提醒键和期限，水位合并不使旧提醒复活。重试前复核当前DND/已读/配置/注册/期限，模式或注册改变隔离旧job，同设备租约及条件状态防双worker/迟到结果污染。平台受理不是展示或已读ACK，超时为结果不确定，不自动vendor→FCM补响。
 
@@ -566,21 +566,10 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 - [A2 的有限范围、状态历史与验收证据](COMPLETED.md#g5-be10-a2-source-read-termination)。
 - **02／03 分工已批准。** 按 [BE-10-02](#be-10-02) 与 [BE-10-03](#be-10-03) 父节执行。冻结契约、外部依赖及父验收门槛沿用原约定。真实发送、部署、生产生命周期及凭据接线仍冻结。
-- **Bot API 首次消息的有限接线范围已批准。** A2 归档已准确集成并完成独立复核，Planner 核准的精确基线、路径锁与验收见 [BE-10-02-BOT-API-ALERT-CREATE](#be-10-02-bot-api-alert-create)。
 
 <a id="be-10-02-bot-api-alert-create"></a>
 
-#### BE-10-02-BOT-API-ALERT-CREATE Bot API 首次创建事务生成 Alert 待办
-
-- 原阶段／旧 ID 为 `P09-02`，对应 2026-11-16 P1。2026-11-18 从候选登记为 `ready`，精确授权已获批、A2 归档已集成并经独立复核，Planner `/root/bot_planner` 已核定范围及验收，无需新增授权或例外。父 BE-10-02 仍 `running`。
-- 计划实施 owner 为 Implementer `/root/bot_implementer`。登记父基线为 `resume/backend-20261026@bb56ff5c8d8577df81b28328b8b6598e266b7227`，server tree 为 `c573d6d822b65991c70edb96e1dec777dfd5aa43`，web tree 为 `a93c7865a737912c8833d05df5ebf407b296c378`。独立核准登记提交并在目标分支精确快进后，用其实际 SHA 为 Codex app 工作树 `backend-be10-bot-create` 建立 detached 基线，单一写入者持有源码、隔离 index 与串行 Go 窗口。实际提交、工作树路径和派发结果在发生后回记。
-- 已集成依赖为 [Sync Create](COMPLETED.md#g5-be10-sync-create-http) `ae39352f03e49ce238534bd173c8620be4ce9eff`、[Sync 水位归并](COMPLETED.md#g5-be10-sync-enqueue-watermark-merge) `d52164e385b26b4500f33ee508cda6850f8c0382`、[Alert Origin](COMPLETED.md#g5-be10-alert-origin-enqueue-tx) `1d7bcf0c448e515c52c45ec559f88aa1d85009bb`、[A2](COMPLETED.md#g5-be10-a2-source-read-termination) `ee62b405e567b5f86c1e9989641a8837cec1ac44`（归档 `bb56ff5c8d8577df81b28328b8b6598e266b7227`）。
-- 路径锁限 `server/cmd/relaynest/main.go` 的现有 first-create hook 及新 `server/cmd/relaynest/alert_create_test.go`。确需单列故障测试方可占用已批准的备用新文件 `server/cmd/relaynest/alert_create_fault_test.go`。公开契约、仓储、其他文件及迁移均在本叶授权外，0015 永久占用，0016 未分配。Webhook、设备 readiness、Worker／Scheduler 生产生命周期、真实 Provider／凭据／外发及部署沿用既有边界。02／03 分工按各父节。
-- 目标为在共用 hook 内先成功执行现有 Sync 入队，再仅对 `created.Message.Sender == messages.Application` 的 Bot API 消息执行 Alert 入队。两步使用同一消息事务及同一原始事件快照，管理员创建继续只入队 Sync，Webhook 继续走原排除路径。复用现有 Alert 生产者的资格过滤及原始快照，幂等命中沿既有回执路径返回。
-- 验收用真实装配的 HTTP／SQLite 覆盖 Bot 首次创建、多个合资格目标及不合资格目标、后续创建推进 Sync 水位且保留旧 Alert 快照。同键同载荷复用原回执，同键异载荷按既有规则冲突，覆盖凭据轮换后的隔离与重试语义。回归覆盖既有 Sync、管理员 Sync-only、Webhook 和未接平台 readiness 的行为。
-- 事务验收覆盖 Sync 与 Alert 的 SQL 读取／写入故障、Alert 写入失败（含 SQL 忽略写入）、receipt 写入失败和实际 SQLite COMMIT 失败。核对失败时消息、change、receipt、Sync 与 Alert 全部回滚，包含既有 Sync 水位与先前目标写入；撤除故障后以同一请求恢复并核验幂等。以数据库和 HTTP 响应证明结果，保留现有路由与断言。
-- 固定 Go 1.27.3、Node 22.23.2／npm 10.9.8，先以锁文件安装并构建真实 Web embed，再在 `server/` 校验 Go 依赖。必检为受影响定向普通及 race、全 server 普通、`cmd/relaynest`／`internal/messages`／相关 push 和 SQLite 仓储包 race，以及范围内的 gofmt、vet、构建和 `git diff --check`。留存实际命令、环境与输入 SHA、原始日志、退出码、测试身份及未跑限制，区分各阶段新跑与同值复用。实施检查当前待运行。
-- 实施单独本地提交，由不同 Auditor 对固定 SHA 审查，必要时按编号修复并对新 SHA 独立重审。最终审计 PASS 后交独立 Integrator 做 I01 准确组合检查，再按 Metadata 流程记录结果和释放锁。远端推送与发布沿用独立授权门槛。
+- **Bot API 首次消息的有限接线范围已批准。** 授权范围、路径和验收见 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。Webhook 首次接线、设备 readiness、Worker／Scheduler 生产生命周期、Provider 凭据／真实发送及部署继续冻结，0015 已永久占用，0016 未分配。
 
 #### 2026-11-17 A1 有限完成与当时剩余授权
 
