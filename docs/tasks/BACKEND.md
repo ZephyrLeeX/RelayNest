@@ -553,11 +553,21 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 - 允许范围：`server/internal/push/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
 - 2026-11-18 职责澄清已获批准。BE-10-02 负责以真实 HTTP、SQLite 和 fake adapter 验证资格生成、终止、租约、重试、状态恢复及必要的端到端组合。生产发送插槽、厂商 SDK／API、凭据安全管理、配置生命周期、静态装配及真实平台环境验证归 [BE-10-03](#be-10-03)。原冻结契约、外部依赖和父验收门槛继续适用。02 的验收证据仅覆盖上述本地组合，03 仍须按原门槛验证真实平台。
-- [2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)继续适用。下一步为剩余范围只读复评，新增实施须按现有授权和准入规则登记。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
+- [2026-11-18 当前授权与后续门槛](#be10-decisions-20261118)继续适用。剩余范围见[当前只读复评](#be10-parent-gap-20261120)，新增实施须按现有授权和准入规则登记。[`PUSH-SCHEDULER-CORE`](COMPLETED.md#g5-be10-push-scheduler-core) 已完成内部调度有限验收，生产生命周期装配仍待后续。
 
 消费消息事务待办，按设备合并水位、退避/期限/共享已读过滤；用途sync/alert分开、job记录会话/注册/配置版本、稳定提醒键和期限，水位合并不使旧提醒复活。重试前复核当前DND/已读/配置/注册/期限，模式或注册改变隔离旧job，同设备租约及条件状态防双worker/迟到结果污染。平台受理不是展示或已读ACK，超时为结果不确定，不自动vendor→FCM补响。
 
 先用假adapter验证框架/FCM路径，OPPO外部审核不阻该有限任务；假结果不算厂商真机通过。PUSH-D2/D3已批准切换仅未来新事件、外发在途残余和离线展示限制；本地fencing不能撤回已外发，不以批准替代P02-05验证。发送失败不回滚消息，推送耗尽不进业务failed、不保护普通历史，DND/全部已读任务不复活。
+
+<a id="be10-parent-gap-20261120"></a>
+
+#### 2026-11-20 父范围只读复评与候选测试
+
+- 父保持 `running`，只读复评已完成，本轮未跑 Go。固定 `d2d3265dea267b9fec01b760c082b6d469576f6e`。有限叶均已闭环，[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 实现／归档为 `8ef28b9`／`27e1190`，[A2](COMPLETED.md#g5-be10-a2-source-read-termination) 为 `ee62b405`／`bb56ff5`，[Bot API](COMPLETED.md#g5-be10-bot-api-alert-create) 为 `bcc5d473`／`d2d3265`。复评核对 A2／Bot 的六份宿主 `SHA256SUMS` 清单文件哈希，均与归档匹配。当前产品的 Bot I01 新跑全服普通 527 顶层／2923 身份 PASS，四包全量 race 159／930 经核证复用同值实现证据。当前全服 race 为 `NOT_RUN`。旧 `7ee3d7d` 全服普通及 race 各 518／2875，仅保留为历史，其 `/tmp` 原件在本轮不可读。
+- **入口组合缺口。** `server/cmd/relaynest/alert_create_test.go` 的真实 TLS 验证止于待办，`sync_worker_production_test.go` 只驱动 Sync worker 并直接查询 Alert，`alert_drop_production_test.go` 直接调用仓储。`server/internal/push/alertattemptstorage/push_scheduler_test.go` 使用测试内生产者和两个 fake adapter。仍缺同一用例从真实 Bot HTTP，经同一 SQLite 库和内部 Scheduler 驱动双 worker，直到 fake 结果落库的父组合证据。
+- **终止和恢复缺口。** A1、A2 仅覆盖分别在 `Begin(nil,nil)`、`Check(false,nil)` 后确认源缺失或共享已读的持久终止。`server/internal/push/alertattemptstorage/push_scheduler_fault_test.go:196–283` 验证 Check 因 DND 拒绝时保留原租约、到期可再派发，并以共享已读终止后不复活为对照。排队／未领取窗口、DND 补偿、其他拒绝补 Drop、mismatch 永久终止和 TOCTOU 继续冻结，任何调整须另行取得精确批准。父验收还需真实入口组合覆盖租约恢复、retry、unknown 禁止跨通道补响、模式 CAS、注册轮换、旧结果隔离、耗尽和期限，并核对发送失败不回滚消息、推送耗尽不进入消息业务 failed、推送不保护普通历史。
+- **首个候选测试叶仅供规划，尚未登记 `ready`，未派发或开工。** 建议仅新增 `server/cmd/relaynest/push_compose_test.go`，在启动前取得并登记父 `server/internal/push/**` 范围外的精确路径授权。夹具预置设备资格，经真实 Bot TLS、同一 SQLite、内部 Scheduler／双 worker 和 fake adapter 验证，生产代码零改动。① 双用途待办随首次创建生成，核稳定提醒键、快照、幂等回执和消息业务态。② 在已批准的 A1／A2 窗口经真实共享已读入口触发 READ，核 Alert adapter 零调用、attempt 分别为 0／1、终态越过原租约不复活、silent Sync 继续。③ 对 unknown 以第二个 Store 或重开库验证退避或租约恢复，核无立即重发或跨通道补响，并隔离迟到结果。
+- **后续验收门槛。** 继续覆盖源缺失、模式／轮换、耗尽／期限等父矩阵。删源夹具可验证获批窗口内的缺失分支，真实保留期仍依赖 [BE-07-01](#be-07-01)。首个 02 本地 fake 组合可在单独授权后开展，真实保留期、[BE-10-03](#be-10-03) 的生产发送插槽／厂商 API／凭据配置／静态装配／真实平台，以及 Android 真机／AC-08／AC-09／global 各自按原门槛验收。仓储已有明确失效的条件解绑能力，生产发送快照及响应接线归 03。
 
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>
