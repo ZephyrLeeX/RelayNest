@@ -164,6 +164,17 @@ func TestAssembledPushComposeRetry(t *testing.T) {
 	watermark := alertCreateCount(t, f, `SELECT created_change_seq FROM messages WHERE id=?`, message.ID)
 	alertCreateCheckJob(t, f, syncJob, message, watermark, alertCreateDevice, "sync", "fcm", 7, 3)
 	alertCreateCheckJob(t, f, alertJob, message, watermark, alertCreateDevice, "alert", "opush", 11, 3)
+	// 跨通道待办可能一直留在库里，单凭适配器调用次数无法发现。
+	assertJobKeys := func(f *botHTTPFixture, phase string) {
+		t.Helper()
+		rows := syncMergeRows(t, f)
+		_, hasSync := rows[syncJob.Snapshot.ID]
+		_, hasAlert := rows[alertJob.Snapshot.ID]
+		if len(rows) != 2 || !hasSync || !hasAlert {
+			t.Fatalf("%s的待办键集合与首创不符: 总数=%d 原 Sync=%t 原 OPush Alert=%t", phase, len(rows), hasSync, hasAlert)
+		}
+	}
+	assertJobKeys(f, "首创后")
 	key := []string{f.instanceID, message.ID, f.androidID, "opush"}
 	for i := range key {
 		key[i] = base64.RawURLEncoding.EncodeToString([]byte(key[i]))
@@ -196,9 +207,11 @@ func TestAssembledPushComposeRetry(t *testing.T) {
 		return push.AlertAccepted, nil
 	}
 	pushComposeRun(t, pushComposeCycle(f, clock, clock, syncDispatch, alertDispatch))
+	assertJobKeys(f, "unknown 结果提交后")
 	other := pushComposeSecondStore(t, f)
 	retry := now.Add(10 * time.Second)
 	pushComposeResult(t, other, alertJob, "queued", 1, "unknown_delivery", now, retry)
+	assertJobKeys(other, "重新打开后")
 	if !reflect.DeepEqual(calls, []string{"sync", "alert"}) {
 		t.Fatal("第一次周期没有按顺序运行两种用途", calls)
 	}
@@ -219,6 +232,7 @@ func TestAssembledPushComposeRetry(t *testing.T) {
 	}
 	pushComposeResult(t, other, alertJob, "accepted", 2, "accepted", now, retry)
 	pushComposeResult(t, other, syncJob, "accepted", 1, "accepted", syncJob.Snapshot.CreatedAt.Add(time.Second), syncJob.NextAttemptAt)
+	assertJobKeys(other, "重试成功后")
 	if business != syncAttemptBusinessState(t, other) {
 		t.Fatal("推送结果改变了业务消息、回执、共享已读或注册")
 	}
@@ -226,6 +240,7 @@ func TestAssembledPushComposeRetry(t *testing.T) {
 	status, replay, h = syncCreateRequest(f, bot, false, clientMessageKey)
 	syncCreateReceipt(t, status, replay, h, false)
 	pushComposeRun(t, run)
+	assertJobKeys(other, "结果落库后重放并轮询后")
 	if replay != raw || len(calls) != 3 || final != alertCreateDBState(t, other) {
 		t.Fatal("结果落库后重放改变状态或重新派发")
 	}
