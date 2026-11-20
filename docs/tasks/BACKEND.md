@@ -17,14 +17,14 @@ Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件
 ### 当前任务、授权与验证边界
 
 - A2 的准确产品集成检查点为 `resume/backend-20261026@ee62b405e567b5f86c1e9989641a8837cec1ac44`，server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。[A2 完整归档](COMPLETED.md#g5-be10-a2-source-read-termination) 记录三向验证、A01 独审及 I01 集成。[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 及此前有限叶的完整证据见各自归档。
-- 当前产品集成检查点为 `resume/backend-20261026@bcc5d4733744b0911f2a7eed2c7a4a27891851ac`，server tree `f9da567646f9696ab24dd020801d1207d3429ac1`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。Bot API 首次创建的有限验收见 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`。
+- 当前产品集成检查点为 `resume/backend-20261026@5ed1f87c5e491f94468d3976a613608d1749c487`，完整 tree `66371533c0c7b9df562df11ba69a31cebfed1b7a`，server tree `014dc7ee68663390ae9a1767484b32107724029c`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。真实 Bot HTTPS 至内部双 Worker 的有限组合见 [BE-10-02-PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose)，Bot API 首次创建的有限验收见 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`，注册轮换缺口见 [BE10-PUSH-COMPOSE-01](#be-10-02-push-compose)。
 - queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
 - 固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品。A1 与 A2 的全 server 普通及 race 均 NOT_RUN；部分矩阵、真实 embed 和证据复用的范围见各自归档。下述 Arch 冒烟检查的范围为恢复环境。
 
 ### Arch Linux 恢复顺序与本地材料
 
 1. 在既有 Arch 根工作区核对 `git rev-parse HEAD`、工作区状态和 `resume/backend-20261026`，对照已核实基线与后续独立集成结果。
-2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前授权与后续门槛](#be10-decisions-20261118)、[A2 归档](COMPLETED.md#g5-be10-a2-source-read-termination)及 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)，核对实际归档集成和独立复核，再以准确产品基线开展 BE-10-02 剩余范围的只读复评。
+2. 先读 `AGENTS.md`、`docs/tasks/WORKFLOW.md`、[当前授权与后续门槛](#be10-decisions-20261118)、[A2 归档](COMPLETED.md#g5-be10-a2-source-read-termination)、[BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)及 [BE-10-02-PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose)，核对实际归档集成和独立复核，再以准确产品基线开展 BE-10-02 剩余范围的只读复评。
 3. 准备仓库锁版工具：Go `1.27.3`（`server/go.mod`）、Node `22.23.2`／npm `10.9.8`（`web/mise.toml`／`web/package.json`）；race 需 x86_64 本机 C 工具链及 `CGO_ENABLED=1`。先 `npm --prefix web ci --no-audit --no-fund`、`npm --prefix web run build` 生成真实 embed，再在 `server/` 获取并校验依赖；不得拿占位资源或旧 dist 代替。新环境网络／代理及依赖下载可用性须真实核验。
 4. 由当前总调度按权威任务文档和已集成代码接续。旧子 Agent 会话、本地缓存及运行进程无法从 GitHub 恢复。
 
@@ -568,6 +568,14 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 - **终止和恢复缺口。** A1、A2 仅覆盖分别在 `Begin(nil,nil)`、`Check(false,nil)` 后确认源缺失或共享已读的持久终止。`server/internal/push/alertattemptstorage/push_scheduler_fault_test.go:196–283` 验证 Check 因 DND 拒绝时保留原租约、到期可再派发，并以共享已读终止后不复活为对照。排队／未领取窗口、DND 补偿、其他拒绝补 Drop、mismatch 永久终止和 TOCTOU 继续冻结，任何调整须另行取得精确批准。父验收还需真实入口组合覆盖租约恢复、retry、unknown 禁止跨通道补响、模式 CAS、注册轮换、旧结果隔离、耗尽和期限，并核对发送失败不回滚消息、推送耗尽不进入消息业务 failed、推送不保护普通历史。
 - **首个候选测试叶仅供规划，尚未登记 `ready`，未派发或开工。** 建议仅新增 `server/cmd/relaynest/push_compose_test.go`，在启动前取得并登记父 `server/internal/push/**` 范围外的精确路径授权。夹具预置设备资格，经真实 Bot TLS、同一 SQLite、内部 Scheduler／双 worker 和 fake adapter 验证，生产代码零改动。① 双用途待办随首次创建生成，核稳定提醒键、快照、幂等回执和消息业务态。② 在已批准的 A1／A2 窗口经真实共享已读入口触发 READ，核 Alert adapter 零调用、attempt 分别为 0／1、终态越过原租约不复活、silent Sync 继续。③ 对 unknown 以第二个 Store 或重开库验证退避或租约恢复，核无立即重发或跨通道补响，并隔离迟到结果。
 - **后续验收门槛。** 继续覆盖源缺失、模式／轮换、耗尽／期限等父矩阵。删源夹具可验证获批窗口内的缺失分支，真实保留期仍依赖 [BE-07-01](#be-07-01)。首个 02 本地 fake 组合可在单独授权后开展，真实保留期、[BE-10-03](#be-10-03) 的生产发送插槽／厂商 API／凭据配置／静态装配／真实平台，以及 Android 真机／AC-08／AC-09／global 各自按原门槛验收。仓储已有明确失效的条件解绑能力，生产发送快照及响应接线归 03。
+
+<a id="be-10-02-push-compose"></a>
+
+#### 2026-11-20 组合验收归档与注册轮换缺口
+
+- [BE-10-02-PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose) 记录真实 Bot HTTPS、SQLite、内部 Scheduler 双 Worker 与 fake adapter 的有限验收。上方复评保留当时视角，父 BE-10-02 仍 `running`。排队／未领取窗口、DND 补偿、其他拒绝补 Drop、mismatch 永久终止、TOCTOU、模式 CAS 真入口全链、耗尽及期限的父矩阵和跨组件收口，仍沿原门槛。真实保留期依赖 [BE-07-01](#be-07-01)，真实发送及生产生命周期归 [BE-10-03](#be-10-03)，Android 真机／AC-08／AC-09／global 沿原验收。
+- **`BE10-PUSH-COMPOSE-01` OPEN。** 旧版本 OPush Alert 在原租约到期后可重复占位并推迟同设备的新版本 Alert，直到旧提醒期限结束。旧在途结果仍受围栏隔离。原 RED、当前行为见证及独立复验见[有限叶归档](COMPLETED.md#g5-be10-push-compose)。DND Check 拒绝保留租约且解除后可到期再派发，仍按冻结行为单列。
+- **待精确授权 `BE-10-02-OPUSH-ROTATED-CLAIM`。** Planner `/root/planner` 的候选仅在 `server/internal/push/job_claim.go` 的 OPush 预留排序前排除同 Session、同 Provider 已有更高有效注册版本的旧快照，保留活跃租约互斥与原回收语义。仅另改 `server/internal/push/opushreservestorage/reserve_test.go` 和 `server/cmd/relaynest/push_compose_test.go` 做回归，核对旧租约期间正常互斥、到期后由新 Alert 得到派发以及迟到结果隔离。墓碑、缺失注册、DND、其他终止和领取后 TOCTOU 沿原范围。候选尚未获批或派发。
 
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>

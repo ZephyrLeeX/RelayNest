@@ -28,6 +28,36 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be10-push-compose"></a>
+
+### BE-10-02-PUSH-COMPOSE Bot HTTPS 到内部双 Worker 的组合验收
+
+- 终态 `done`（2026-11-20，UTC+8）。总调度依据 A02 独审和准确 I01 集成均 PASS 批准归档。唯一目标 `resume/backend-20261026` 从 `2b9512c2c9dc20de23321d1692feea128a93cb18` 经实施 `52950779b55ea52703713b3aa9b26533a4d60584` 快进至 F01 `5ed1f87c5e491f94468d3976a613608d1749c487`。相对基线仅新增 `server/cmd/relaynest/push_compose_test.go` 543 行。准确集成 tree `66371533c0c7b9df562df11ba69a31cebfed1b7a`、server tree `014dc7ee68663390ae9a1767484b32107724029c`、web tree `a93c7865a737912c8833d05df5ebf407b296c378`。父 [BE-10-02](BACKEND.md#be-10-02) 仍 `running`。
+- 2026-11-20 状态历史。`todo → ready` 依据用户对新增路径的精确授权及 Planner `/root/planner` 核查。已集成依赖为 [Bot API](#g5-be10-bot-api-alert-create) `bcc5d47`、[A1](#g5-be10-a1-source-read-termination) `8ef28b9`、[A2](#g5-be10-a2-source-read-termination) `ee62b40`、[Scheduler](#g5-be10-push-scheduler-core) `67569e8` 及各自前置。`ready → running` 时向 `/root/compose_implementer` 授唯一新测试路径、实施树 index 及串行 Go 窗口，实施树为 `/home/lijx/.codex/worktrees/backend-be10-push-compose/RelayNest`，从准确基线 detached 起步。实施提交后 `running → review`，A01 `CHANGES_REQUIRED` 后 `review → changes_requested`，F01 仅补同一测试路径并返回 `review`，A02 PASS 后 `review → integrating`，I01 精确快进后总调度批准 `integrating → done`。产品写锁、隔离 index 与 Go 窗口均已释放，`/root/compose_metadata` 按授权归档两份任务文档。
+- 新组合覆盖。① 真实 Bot HTTPS 首次创建事务在同一 SQLite 按序生成 Sync 和 OPush Alert，核原始快照、稳定提醒键、消息业务态及回执重放，内部 Scheduler 驱动两个真实 Worker，fake adapter 结果真实落库。② OPush 超时持久为 unknown，10 秒退避，跨 Store 核对待办键集合，重新打开后只重试原 OPush 信封，复核无跨通道补响。③ A1／A2 分别在 Reserve 后 Begin 前、Begin 后 Check 前，经真实共享已读入口或模拟源缺失验证终止，attempt 分别为 0／1，26 列投影中仅 state 及两列 lease 变化，Alert adapter 零调用，恢复源／未读并越过原租约仍不复活，Sync 持续。④ 真 SQLite Apply UPDATE 注入 ABORT，Scheduler 传播错误并停止，第二 Store 核零部分写及原 lease，撤故障后到期重启并成功持久同一 Alert。⑤ 双 Store 同设备竞争与注册轮换中，活跃 lease 保持互斥，迟到结果受围栏隔离，旧 Alert 可重复占位，新 Alert 在旧提醒自然到期后恢复。
+
+#### 执行与复用证据
+
+- **实施新跑**（`5295077`）。Arch Linux amd64、Go 1.27.3、`CGO_ENABLED=1`，在 `server/` 执行 `go test -json -count=1 -p=1 ./cmd/relaynest ./internal/push/...` 及同命令加 `-race`，7 包各 268 顶层／1766 测试身份 PASS，零跳过。新增组定向 10 轮共 80 个通过事件。保留初稿编译失败及真实轮换 RED。Web tree 及三件真实 embed 按字节同值复用 Bot I01 的实际构建产物。
+- **A01 新跑**（`/root/compose_auditor`，固定 `5295077`）。普通／race 定向各 64／466 PASS，无测试跳过，7 个包中 5 个有匹配用例、2 个无匹配。本轮实际复跑旧 Bot 资格和 HTTP 事务的覆盖见实施全量及定向日志，其中八故障组覆盖 ABORT、IGNORE、实际 COMMIT 失败及撤故障恢复，内部既有矩阵覆盖取消、超时、身份及条件守卫。**`BE10-PUSH-COMPOSE-A01-01`** 的独立反证在真实 unknown Apply 的 SQLite 事务内另插入合法 queued FCM Alert，原断言和额外查行均通过（1／1、exit 0），揭示原断言遗漏额外待办。原生产轮换 RED 也由 A01 独立复验。
+- **F01 新跑**（`/root/compose_fixer`，固定 `5ed1f87`）。只加 15 行，在首创、unknown 提交、第二 Store 打开、原 OPush 成功重试及回执重放后按 SQLite 全表投影核待办键恰为原 Sync 和 OPush Alert 两项。新增组定向 10 轮 80 个通过事件，Retry 定向 race 三轮 PASS，完整 `./cmd/relaynest` 普通／race 各 94／501 PASS、零跳过。对原反证再次注入，在新增键集合断言处按预期报三条待办，退出 1。**同值复用**六个 `internal/push/...` 包的实施普通／race 各 174／1265，逐项核对跟踪输入和 embed，且测试依赖闭包不包含 cmd；F01 未重跑六包全量。
+- **A02 新跑**（`/root/compose_auditor`，固定 `5ed1f87` 及完整实现链）。`^TestAssembledPushCompose` 普通／race 各 4 顶层／8 身份 PASS，零跳过。独立移植原注入到树外 overlay，目标 Retry 断言报 `总数=3 原 Sync=true 原 OPush Alert=true` 后自然退出 1，属预期反证。A02 PASS，`BE10-PUSH-COMPOSE-A01-01` CLOSED。首次临时身份比对脚本误用旧测试名，修正后核实全量 cmd 仅既有 DELETE 路由随机夹具 UUID 标签差异；原脚本失败和 Go 日志均保留。
+- **I01 新跑**（`/root/compose_integrator`，固定 `5ed1f87`）。在 `./cmd/relaynest ./internal/push/alertattemptstorage` 用 `go test -json -count=1 -p=1` 及同命令加 `-race` 定向运行新增组合、`TestAssembledAlertCreateSQLFaultsAndRecovery` 和 `TestPushSchedulerCheckDenialKeepsExistingRecovery`，各 6／20 PASS，无跳过。受影响包 vet、新增文件 gofmt 及 diff 检查 PASS。**同值复用** F01 完整 cmd 94／501 及实施六 push 包 174／1265，普通／race 核证合计各 268／1766。根仅作无冲突 `ff-only`，I01 期间根未暂存登记文档逐字节保持。
+
+#### 生产缺口、历史与未运行项
+
+- **实际轮换 RED，`BE10-PUSH-COMPOSE-01` OPEN。** 原验证期望刚过旧租约即消费两个新用途，实际只有 `[sync]`。原 `targeted-complete-01.jsonl` SHA256 `abd7bcfa3abd7117a06c628263b76563213ece367f1b63cd56b5574f0e85730d`，A01 和 F01 镜像分别复验自然退出 1。`/root/compose_issue_reviewer` 独立确认限定预留在设备内排序前未筛当前注册版本，旧快照重领后 Begin 拒绝，source/read Drop 的身份守卫保留旧行。最终用例见证两次旧 Alert 重领、旧在途结果隔离及旧提醒到期后新 Alert 恢复。精确待授权方案保留在[父任务](BACKEND.md#be-10-02-push-compose)。冻结 DND 行为由旧用例本轮重跑：Check 拒绝保留原 lease／attempt，解除且租约到期可再派发，共享已读对照到期仍不复活。
+- **历史证据。** [Bot API 归档](#g5-be10-bot-api-alert-create) 的全服普通首轮因 WAL 超时退出 1，同输入复跑 527／2923 PASS，首轮、复跑及 I01 独立结果均保留。历史 BOT-A01 SQLite COMMIT code 787 观察 overlay 经原件核证，Compose 重跑的是原生八故障组。旧 `7ee3d7d` 全服普通／race 各 518／2875 保留在[父复评历史](BACKEND.md#be10-parent-gap-20261120)。
+- **NOT_RUN。** Compose 全服普通及 race、Web 重建、CI、真实厂商平台及发送、真实生产保留期、生产生命周期、部署和父全范围验收均未运行。模拟删源只覆盖 A1／A2 获批窗口。父其他冻结项及真实门槛见[父任务后续范围](BACKEND.md#be-10-02-push-compose)。Metadata 仅做文档、证据哈希与 Git 范围检查。
+
+#### 原始清单
+
+- 实施 `/home/lijx/.cache/relaynest-arch-env-20261118/compose-implementer-evidence/SHA256SUMS`，SHA256 `df7738ebc5f40e6e4d34dc1f204e96e45b8548a5539390620726cc1e22c95e25`，含初稿编译失败、轮换 RED、真实 embed 及历史 Bot WAL 首轮和复跑哈希。
+- A01 `/tmp/relaynest-be10-push-compose-a01-20261120-lXnYEOAS/SHA256SUMS`，SHA256 `e96ea004fb851c3beec2365c66f6e9a2f4ae8d3b11f613c7354501682ccfb009`。
+- F01 `/tmp/relaynest-be10-push-compose-f01-20261120-Gtnz7Xdq/SHA256SUMS`，SHA256 `1fd5bde51120d1f46ede05ca956b372b9b2b0e7842ed9e65780d65013b40b0ba`。
+- A02 `/tmp/relaynest-be10-push-compose-a02-20261120-m4bOrh4s/SHA256SUMS`，SHA256 `cf21714c280b9dbdd725db6d9816422acf8d7ac882d36569c0268fc6030a8d9f`。
+- I01 `/tmp/relaynest-be10-push-compose-i01-20261120-BqjzPgQQ/SHA256SUMS`，SHA256 `82f946c510143f5e53613cc8e046ea2a9f5f148160806be1107c2bfa57b75329`。
+
 <a id="g5-be10-bot-api-alert-create"></a>
 
 ### BE-10-02-BOT-API-ALERT-CREATE Bot API 首次创建事务生成 Alert 待办
