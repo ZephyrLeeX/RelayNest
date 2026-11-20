@@ -1,0 +1,528 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"relaynest/server/internal/push"
+	"relaynest/server/internal/storage"
+)
+
+const (
+	pushComposeTTL     = time.Minute
+	pushComposeTimeout = 10 * time.Second
+)
+
+type pushComposeAlertDispatch func(context.Context, push.OPushAlertEnvelope) (push.AlertOutcome, error)
+
+func (f pushComposeAlertDispatch) Dispatch(ctx context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+	return f(ctx, envelope)
+}
+
+func pushComposeFixture(t *testing.T) *botHTTPFixture {
+	t.Helper()
+	f := botHTTP(t, nil)
+	alertCreateRegister(t, f, f.android.Token, "fcm", 7, 0)
+	alertCreateRegister(t, f, f.android.Token, "opush", 11, 0)
+	// 仅预置测试库的 vendor 资格，走真实注册 HTTP 和后续消息生产者。
+	config := strings.Replace(assembledNotifications(0, "vendor"), `"expected_version":0,`, "", 1)
+	f.sql(`INSERT INTO device_notification_settings(device_id,settings_version,updated_at,configuration) VALUES(?,3,?,?)`,
+		alertCreateDevice, time.Now().UTC().Format(time.RFC3339Nano), config)
+	return f
+}
+
+func pushComposeJobs(t *testing.T, f *botHTTPFixture, messageID string) (syncJob, alertJob push.Job) {
+	t.Helper()
+	for _, job := range syncCreateJobs(t, f) {
+		if job.Snapshot.MessageID != messageID {
+			continue
+		}
+		switch {
+		case job.Snapshot.Purpose == "sync" && syncJob.Snapshot.ID == "":
+			syncJob = job
+		case job.Snapshot.Purpose == "alert" && alertJob.Snapshot.ID == "":
+			alertJob = job
+		default:
+			t.Fatal("同一消息出现重复或未知用途的任务")
+		}
+	}
+	if syncJob.Snapshot.ID == "" || alertJob.Snapshot.ID == "" {
+		t.Fatalf("消息 %s 缺少双用途任务", messageID)
+	}
+	return syncJob, alertJob
+}
+
+func pushComposeSecondStore(t *testing.T, f *botHTTPFixture) *botHTTPFixture {
+	t.Helper()
+	store, err := storage.Open(context.Background(), storage.Config{Path: f.databasePath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	// 复用只读快照辅助函数，HTTP 仍由原 fixture 持有。
+	return &botHTTPFixture{store: store}
+}
+
+func pushComposeScheduler(f *botHTTPFixture, syncClock, alertClock func() time.Time, syncDispatch assembledWorkerDispatch, alertDispatch pushComposeAlertDispatch, interval time.Duration) *push.PushScheduler {
+	repo := push.NewJobRepository(f.store)
+	return push.NewPushScheduler(
+		push.NewSyncWorker(repo, syncClock, pushComposeTTL, syncDispatch),
+		push.NewOPushAlertWorker(repo, alertClock, pushComposeTTL, alertDispatch),
+		interval,
+	)
+}
+
+// 让真实 Run 走完一轮，下一轮第一次取时立即取消，此时尚未进入下次 Reserve。
+// 复用同一实例的适配器、时钟和 Run 占用，允许直接检查错误后的重启。
+func pushComposeCycle(f *botHTTPFixture, syncClock, alertClock func() time.Time, syncDispatch assembledWorkerDispatch, alertDispatch pushComposeAlertDispatch) func() error {
+	var stop context.CancelFunc
+	var alertStepStarted bool
+	scheduler := pushComposeScheduler(f, func() time.Time {
+		if alertStepStarted {
+			stop()
+		}
+		return syncClock()
+	}, func() time.Time {
+		alertStepStarted = true
+		return alertClock()
+	}, syncDispatch, alertDispatch, time.Nanosecond)
+	return func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), pushComposeTimeout)
+		defer cancel()
+		stop, alertStepStarted = cancel, false
+		return scheduler.Run(ctx)
+	}
+}
+
+func pushComposeRun(t *testing.T, run func() error) {
+	t.Helper()
+	if err := run(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Scheduler 未完成单轮并正常停止: %v", err)
+	}
+}
+
+func pushComposeSyncEnvelope(t *testing.T, envelope push.SyncEnvelope, job push.Job) {
+	t.Helper()
+	snapshot := job.Snapshot
+	want := push.SyncEnvelope{JobKey: snapshot.ID, Purpose: "sync", Provider: "fcm", TargetChangeSeq: snapshot.TargetChangeSeq, ExpiresAt: snapshot.ExpiresAt}
+	if envelope != want {
+		t.Fatalf("Sync 假适配器收到了错误的任务信封: %+v", envelope)
+	}
+}
+
+func pushComposeAlertEnvelope(t *testing.T, envelope push.OPushAlertEnvelope, job push.Job) {
+	t.Helper()
+	want := push.OPushAlertEnvelope{JobKey: job.Snapshot.ID, Purpose: "alert", Provider: "opush", ExpiresAt: job.Snapshot.ExpiresAt}
+	if envelope != want {
+		t.Fatalf("Alert 假适配器收到了错误的任务信封: %+v", envelope)
+	}
+}
+
+func pushComposeResult(t *testing.T, f *botHTTPFixture, original push.Job, state string, attempt int64, result string, at, next time.Time) {
+	t.Helper()
+	for _, job := range syncCreateJobs(t, f) {
+		if job.Snapshot.ID != original.Snapshot.ID {
+			continue
+		}
+		if job.Snapshot != original.Snapshot || job.State != state || job.Attempt != attempt || !job.NextAttemptAt.Equal(next) {
+			t.Fatalf("%s 任务的快照或状态不符: state=%s attempt=%d next=%v", original.Snapshot.Purpose, job.State, job.Attempt, job.NextAttemptAt)
+		}
+		if n := alertCreateCount(t, f, `SELECT count(*) FROM push_jobs WHERE id=? AND result_kind=? AND result_at_ns=?
+ AND lease_hash IS NULL AND lease_until_ns IS NULL AND length(attempt_lease_hash)=32
+ AND attempt_lease_until_ns=? AND attempt_started_at_ns=?`,
+			job.Snapshot.ID, result, at.UnixNano(), at.Add(pushComposeTTL).UnixNano(), at.UnixNano()); n != 1 {
+			t.Fatalf("%s 任务缺少已提交的 fake 结果或尝试隔离字段", original.Snapshot.Purpose)
+		}
+		return
+	}
+	t.Fatalf("缺少 %s 持久任务", original.Snapshot.Purpose)
+}
+
+func TestAssembledPushComposeRetry(t *testing.T) {
+	f := pushComposeFixture(t)
+	bot := clientMessageBot(t, f)
+	alertCreateGuardOrder(f, 1, 1)
+	status, raw, h := syncCreateRequest(f, bot, false, clientMessageKey)
+	message := syncCreateReceipt(t, status, raw, h, false)
+	if message.BotID != bot.Bot.ID || message.BotSeq != "1" || message.Sender != "application" {
+		t.Fatal("Bot 首创回执不符")
+	}
+	syncJob, alertJob := pushComposeJobs(t, f, message.ID)
+	if len(syncCreateJobs(t, f)) != 2 || syncJob.Snapshot.SessionID != f.androidID || alertJob.Snapshot.SessionID != f.androidID {
+		t.Fatal("首创应仅生成目标会话的两个用途")
+	}
+	watermark := alertCreateCount(t, f, `SELECT created_change_seq FROM messages WHERE id=?`, message.ID)
+	alertCreateCheckJob(t, f, syncJob, message, watermark, alertCreateDevice, "sync", "fcm", 7, 3)
+	alertCreateCheckJob(t, f, alertJob, message, watermark, alertCreateDevice, "alert", "opush", 11, 3)
+	key := []string{f.instanceID, message.ID, f.androidID, "opush"}
+	for i := range key {
+		key[i] = base64.RawURLEncoding.EncodeToString([]byte(key[i]))
+	}
+	if alertJob.Snapshot.ID != "alert:"+strings.Join(key, ":") {
+		t.Fatal("Alert 键未绑定原实例、原消息、目标会话及通道")
+	}
+	beforeReplay := alertCreateDBState(t, f)
+	status, replay, h := syncCreateRequest(f, bot, false, clientMessageKey)
+	syncCreateReceipt(t, status, replay, h, false)
+	if replay != raw || beforeReplay != alertCreateDBState(t, f) {
+		t.Fatal("首创重放改变了回执或持久状态")
+	}
+	business := syncAttemptBusinessState(t, f)
+	now := alertJob.Snapshot.CreatedAt.Add(time.Second)
+	clock := func() time.Time { return now }
+	var calls []string
+	syncDispatch := func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		pushComposeSyncEnvelope(t, envelope, syncJob)
+		calls = append(calls, "sync")
+		return push.SyncAccepted, nil
+	}
+	alertDispatch := func(_ context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		pushComposeAlertEnvelope(t, envelope, alertJob)
+		calls = append(calls, "alert")
+		if len(calls) == 2 {
+			pushComposeResult(t, f, syncJob, "accepted", 1, "accepted", now, syncJob.NextAttemptAt)
+			return push.AlertAccepted, context.DeadlineExceeded
+		}
+		return push.AlertAccepted, nil
+	}
+	pushComposeRun(t, pushComposeCycle(f, clock, clock, syncDispatch, alertDispatch))
+	other := pushComposeSecondStore(t, f)
+	retry := now.Add(10 * time.Second)
+	pushComposeResult(t, other, alertJob, "queued", 1, "unknown_delivery", now, retry)
+	if !reflect.DeepEqual(calls, []string{"sync", "alert"}) {
+		t.Fatal("第一次周期没有按顺序运行两种用途", calls)
+	}
+
+	// 新实例从同一 SQLite 读回退避时刻，两次提前轮询均无写入或跨通道补发。
+	run := pushComposeCycle(other, clock, clock, syncDispatch, alertDispatch)
+	before := alertCreateDBState(t, other)
+	pushComposeRun(t, run)
+	now = retry.Add(-time.Nanosecond)
+	pushComposeRun(t, run)
+	if len(calls) != 2 || before != alertCreateDBState(t, other) {
+		t.Fatal("退避期间意外派发或变更持久状态", calls)
+	}
+	now = retry
+	pushComposeRun(t, run)
+	if !reflect.DeepEqual(calls, []string{"sync", "alert", "alert"}) {
+		t.Fatal("重试未局限于原 OPush 键和用途", calls)
+	}
+	pushComposeResult(t, other, alertJob, "accepted", 2, "accepted", now, retry)
+	pushComposeResult(t, other, syncJob, "accepted", 1, "accepted", syncJob.Snapshot.CreatedAt.Add(time.Second), syncJob.NextAttemptAt)
+	if business != syncAttemptBusinessState(t, other) {
+		t.Fatal("推送结果改变了业务消息、回执、共享已读或注册")
+	}
+	final := alertCreateDBState(t, other)
+	status, replay, h = syncCreateRequest(f, bot, false, clientMessageKey)
+	syncCreateReceipt(t, status, replay, h, false)
+	pushComposeRun(t, run)
+	if replay != raw || len(calls) != 3 || final != alertCreateDBState(t, other) {
+		t.Fatal("结果落库后重放改变状态或重新派发")
+	}
+}
+
+func TestAssembledPushComposeSourceRead(t *testing.T) {
+	for _, window := range []struct {
+		name    string
+		trigger int
+		attempt int64
+	}{
+		{"before-begin", 2, 0},
+		{"before-check", 3, 1},
+	} {
+		for _, reason := range []string{"read", "missing"} {
+			t.Run(window.name+"/"+reason, func(t *testing.T) {
+				f := pushComposeFixture(t)
+				bot := clientMessageBot(t, f)
+				status, raw, h := syncCreateRequest(f, bot, false, clientMessageKey)
+				message := syncCreateReceipt(t, status, raw, h, false)
+				syncJob, alertJob := pushComposeJobs(t, f, message.ID)
+				snapshot := alertJob.Snapshot
+				if reason == "missing" {
+					// 只用 SQL 夹具模拟缺行，不驱动生产保留期任务。
+					f.sql(`CREATE TABLE compose_saved_source AS SELECT * FROM messages WHERE id=?`, message.ID)
+				}
+				now := snapshot.CreatedAt.Add(time.Second)
+				clock := func() time.Time { return now }
+				reads, syncCalls, alertCalls := 0, 0, 0
+				expectedSync := syncJob
+				var expectedAlert push.Job
+				var before map[string][]any
+				var business [32]byte
+				alertClock := func() time.Time {
+					reads++
+					if reads == window.trigger {
+						switch reason {
+						case "read":
+							status, raw, h := readPut(f, snapshot.BotID, snapshot.BotSeq)
+							if got := assertReadReceipt(t, snapshot.BotID, status, raw, h); got.Read.Seq != message.BotSeq {
+								t.Fatal("真实共享已读接口未推进到源消息水位")
+							}
+						case "missing":
+							f.sql(`DELETE FROM messages WHERE id=?`, snapshot.MessageID)
+							if alertCreateCount(t, f, `SELECT count(*) FROM messages WHERE id=?`, snapshot.MessageID) != 0 {
+								t.Fatal("缺失源夹具仍有消息行")
+							}
+						}
+						before = syncMergeRows(t, f)
+						business = syncAttemptBusinessState(t, f)
+					}
+					return now
+				}
+				run := pushComposeCycle(f, clock, alertClock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+					syncCalls++
+					pushComposeSyncEnvelope(t, envelope, expectedSync)
+					return push.SyncAccepted, nil
+				}, func(_ context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+					alertCalls++
+					pushComposeAlertEnvelope(t, envelope, expectedAlert)
+					return push.AlertAccepted, nil
+				})
+				pushComposeRun(t, run)
+				row := before[snapshot.ID]
+				if reads != window.trigger+1 || syncCalls != 1 || alertCalls != 0 ||
+					len(row) != 26 || row[4] != "leased" || row[5] != window.attempt ||
+					row[19] == nil || row[20] != now.Add(pushComposeTTL).UnixNano() || row[24] != nil || row[25] != nil {
+					t.Fatal("未命中预期取证窗口或已有 Alert 派发", reads, syncCalls, alertCalls)
+				}
+				if window.attempt == 0 && (row[21] != nil || row[22] != nil || row[23] != nil) ||
+					window.attempt == 1 && (row[21] == nil || row[22] != row[20] || row[23] != now.UnixNano()) {
+					t.Fatal("终止前尝试字段与 Begin 窗口不符")
+				}
+				// 完整 26 列、另一用途与业务表都以实际写入正证据后的状态为基线。
+				row[4], row[19], row[20] = "suppressed", nil, nil
+				if !reflect.DeepEqual(before, syncMergeRows(t, f)) || business != syncAttemptBusinessState(t, f) {
+					t.Fatal("Drop 超出 state 和租约两列的持久修改")
+				}
+				pushComposeResult(t, f, syncJob, "accepted", 1, "accepted", now, syncJob.NextAttemptAt)
+
+				// 人工恢复源／未读只用作持久抑制的反证，生产共享已读依旧只能前进。
+				if reason == "missing" {
+					f.sql(`INSERT INTO messages SELECT * FROM compose_saved_source`)
+				} else {
+					f.sql(`UPDATE bot_read_states SET read_seq=0 WHERE bot_id=?`, snapshot.BotID)
+				}
+				now = now.Add(pushComposeTTL + time.Nanosecond)
+				final := alertCreateDBState(t, f)
+				pushComposeRun(t, run)
+				pushComposeRun(t, run)
+				if syncCalls != 1 || alertCalls != 0 || final != alertCreateDBState(t, f) {
+					t.Fatal("越过原租约后已终止提醒复活或重复派发")
+				}
+
+				// 同设备的下一条真实消息仍在两种用途上独立工作。
+				status, raw, h = syncCreateRequest(f, bot, false, alertCreateNextKey)
+				next := syncCreateReceipt(t, status, raw, h, false)
+				expectedSync, expectedAlert = pushComposeJobs(t, f, next.ID)
+				pushComposeRun(t, run)
+				pushComposeResult(t, f, expectedSync, "accepted", 1, "accepted", now, expectedSync.NextAttemptAt)
+				pushComposeResult(t, f, expectedAlert, "accepted", 1, "accepted", now, expectedAlert.NextAttemptAt)
+				if syncCalls != 2 || alertCalls != 1 || !reflect.DeepEqual(row, syncMergeRows(t, f)[snapshot.ID]) {
+					t.Fatal("处理新任务时改变了已终止提醒或重复派发")
+				}
+			})
+		}
+	}
+}
+
+func TestAssembledPushComposeLeaseRotationDelaysNewAlert(t *testing.T) {
+	f := pushComposeFixture(t)
+	bot := clientMessageBot(t, f)
+	status, raw, h := syncCreateRequest(f, bot, false, clientMessageKey)
+	first := syncCreateReceipt(t, status, raw, h, false)
+	firstSync, firstAlert := pushComposeJobs(t, f, first.ID)
+	other := pushComposeSecondStore(t, f)
+
+	oldNow := firstAlert.Snapshot.CreatedAt.Add(time.Second)
+	oldClock := func() time.Time { return oldNow }
+	entered := make(chan push.OPushAlertEnvelope, 1)
+	release := make(chan struct{})
+	done := make(chan struct{})
+	var runErr error
+	var oldSyncCalls []push.SyncEnvelope
+	unblock := sync.OnceFunc(func() { close(release) })
+	run := pushComposeCycle(f, oldClock, oldClock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		oldSyncCalls = append(oldSyncCalls, envelope)
+		return push.SyncAccepted, nil
+	}, func(ctx context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		entered <- envelope
+		select {
+		case <-release:
+			return push.AlertTargetInvalid, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+	go func() {
+		defer close(done)
+		runErr = run()
+	}()
+	t.Cleanup(func() {
+		unblock()
+		select {
+		case <-done:
+		case <-time.After(pushComposeTimeout):
+			t.Error("原 Scheduler 未退出")
+		}
+	})
+	select {
+	case envelope := <-entered:
+		pushComposeAlertEnvelope(t, envelope, firstAlert)
+	case <-done:
+		t.Fatalf("第一轮提前退出: %v", runErr)
+	case <-time.After(pushComposeTimeout):
+		t.Fatal("原 Scheduler 未进入 Alert adapter")
+	}
+	pushComposeResult(t, other, firstSync, "accepted", 1, "accepted", oldNow, firstSync.NextAttemptAt)
+	oldID := firstAlert.Snapshot.ID
+	oldRow := syncMergeRows(t, other)[oldID]
+	if oldRow[4] != "leased" || oldRow[5] != int64(1) || oldRow[20] != oldNow.Add(pushComposeTTL).UnixNano() || oldRow[24] != nil {
+		t.Fatal("在途 Alert 缺少真实设备租约和尝试")
+	}
+
+	// 原 adapter 仍被阻塞时，真实注册 HTTP 能写入新版本，随后真实 Bot 首创产生新任务。
+	alertCreateRegister(t, f, f.android.Token, "opush", 12, 11)
+	status, raw, h = syncCreateRequest(f, bot, false, alertCreateNextKey)
+	second := syncCreateReceipt(t, status, raw, h, false)
+	secondSync, secondAlert := pushComposeJobs(t, other, second.ID)
+	if secondAlert.Snapshot.RegistrationVersion != 12 || secondAlert.Snapshot.DeviceID != firstAlert.Snapshot.DeviceID || secondAlert.Snapshot.ID == oldID {
+		t.Fatal("新消息未获得同设备的新注册版本与独立任务键")
+	}
+	now := secondAlert.Snapshot.CreatedAt
+	if now.Before(oldNow) {
+		now = oldNow
+	}
+	clock := func() time.Time { return now }
+	var calls []string
+	contend := pushComposeCycle(other, clock, clock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		calls = append(calls, "sync")
+		pushComposeSyncEnvelope(t, envelope, secondSync)
+		return push.SyncAccepted, nil
+	}, func(_ context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		calls = append(calls, "alert")
+		pushComposeAlertEnvelope(t, envelope, secondAlert)
+		return push.AlertAccepted, nil
+	})
+	before := alertCreateDBState(t, other)
+	pushComposeRun(t, contend)
+	if len(calls) != 0 || before != alertCreateDBState(t, other) {
+		t.Fatal("独立 Store 的竞争者突破了同设备在途租约")
+	}
+	// 在原租约仍有效时放行迟到结果，独立检验注册版本 fencing。
+	unblock()
+	select {
+	case <-done:
+		if !errors.Is(runErr, context.Canceled) {
+			t.Fatal(runErr)
+		}
+	case <-time.After(pushComposeTimeout):
+		t.Fatal("原 Scheduler 未完成迟到结果处理")
+	}
+	if before != alertCreateDBState(t, other) || len(oldSyncCalls) != 1 {
+		t.Fatal("旧注册的迟到结果改变了任务、当前注册或业务数据")
+	}
+	pushComposeSyncEnvelope(t, oldSyncCalls[0], firstSync)
+
+	now = oldNow.Add(pushComposeTTL + time.Nanosecond)
+	business := syncAttemptBusinessState(t, other)
+	freshAlertRow := syncMergeRows(t, other)[secondAlert.Snapshot.ID]
+	// 冻结的注册不匹配行为会在抢占时保留旧候选，阻塞更新的 Alert。
+	// 每次仅旧候选再取得租约，Begin 不增加尝试，Sync 仍可在首轮完成。
+	var lastLease []any
+	for range 2 {
+		at := now
+		pushComposeRun(t, contend)
+		rows := syncMergeRows(t, other)
+		leased := rows[oldID]
+		if reflect.DeepEqual(leased[19], oldRow[19]) || leased[19] == nil ||
+			leased[20] != at.Add(pushComposeTTL).UnixNano() || !reflect.DeepEqual(freshAlertRow, rows[secondAlert.Snapshot.ID]) {
+			t.Fatal("未复现轮换后旧候选重复持有设备租约而新提醒仍排队")
+		}
+		want := append([]any(nil), oldRow...)
+		want[19], want[20] = leased[19], leased[20]
+		if !reflect.DeepEqual(want, leased) {
+			t.Fatal("重领旧任务改变了原快照或尝试字段")
+		}
+		lastLease = leased
+		now = at.Add(pushComposeTTL + time.Nanosecond)
+	}
+	if !reflect.DeepEqual(calls, []string{"sync"}) {
+		t.Fatal("旧 Alert 被派发，或 Sync 受到错误影响", calls)
+	}
+	pushComposeResult(t, other, secondSync, "accepted", 1, "accepted", oldNow.Add(pushComposeTTL+time.Nanosecond), secondSync.NextAttemptAt)
+
+	// 越过旧快照期限后，仍在自身有效期内的新提醒可正常使用新注册。
+	now = firstAlert.Snapshot.ExpiresAt
+	if !now.Before(secondAlert.Snapshot.ExpiresAt) {
+		t.Fatal("测试未建立新旧任务期限差")
+	}
+	pushComposeRun(t, contend)
+	pushComposeResult(t, other, secondAlert, "accepted", 1, "accepted", now, secondAlert.NextAttemptAt)
+	lastLease[4], lastLease[19], lastLease[20] = "queued", nil, nil
+	if !reflect.DeepEqual(calls, []string{"sync", "alert"}) ||
+		!reflect.DeepEqual(lastLease, syncMergeRows(t, other)[oldID]) || business != syncAttemptBusinessState(t, other) {
+		t.Fatal("到期恢复覆盖了旧任务快照、尝试字段或业务数据")
+	}
+}
+
+func TestAssembledPushComposeSQLRecovery(t *testing.T) {
+	f := pushComposeFixture(t)
+	bot := clientMessageBot(t, f)
+	status, raw, h := syncCreateRequest(f, bot, false, clientMessageKey)
+	message := syncCreateReceipt(t, status, raw, h, false)
+	syncJob, alertJob := pushComposeJobs(t, f, message.ID)
+	f.sql(`CREATE TRIGGER compose_result_fault AFTER UPDATE OF result_kind ON push_jobs
+ WHEN NEW.purpose='alert' AND NEW.result_kind IS NOT NULL
+ BEGIN SELECT RAISE(ABORT, 'synthetic compose result failure'); END`)
+	business := syncAttemptBusinessState(t, f)
+	start := alertJob.Snapshot.CreatedAt.Add(time.Second)
+	now := start
+	clock := func() time.Time { return now }
+	var beforeApply [32]byte
+	syncCalls, alertCalls := 0, 0
+	run := pushComposeCycle(f, clock, clock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		syncCalls++
+		pushComposeSyncEnvelope(t, envelope, syncJob)
+		return push.SyncAccepted, nil
+	}, func(_ context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		alertCalls++
+		pushComposeAlertEnvelope(t, envelope, alertJob)
+		beforeApply = alertCreateDBState(t, f)
+		return push.AlertAccepted, nil
+	})
+	if err := run(); err == nil || !strings.Contains(err.Error(), "synthetic compose result failure") {
+		t.Fatalf("Scheduler 未传播真实结果 SQL 错误: %v", err)
+	}
+	other := pushComposeSecondStore(t, f)
+	if syncCalls != 1 || alertCalls != 1 || beforeApply != alertCreateDBState(t, other) {
+		t.Fatal("结果事务失败后发生部分写入或意外重调")
+	}
+	row := syncMergeRows(t, other)[alertJob.Snapshot.ID]
+	if row[4] != "leased" || row[5] != int64(1) || row[20] != start.Add(pushComposeTTL).UnixNano() || row[24] != nil || row[25] != nil {
+		t.Fatal("失败后未保留原租约和首次尝试")
+	}
+	pushComposeResult(t, other, syncJob, "accepted", 1, "accepted", start, syncJob.NextAttemptAt)
+
+	f.sql(`DROP TRIGGER compose_result_fault`)
+	before := alertCreateDBState(t, other)
+	pushComposeRun(t, run)
+	if alertCalls != 1 || before != alertCreateDBState(t, other) {
+		t.Fatal("取消故障后在原租期内提前恢复")
+	}
+	now = start.Add(pushComposeTTL + time.Nanosecond)
+	pushComposeRun(t, run)
+	pushComposeResult(t, other, alertJob, "accepted", 2, "accepted", now, alertJob.NextAttemptAt)
+	if syncCalls != 1 || alertCalls != 2 || business != syncAttemptBusinessState(t, other) {
+		t.Fatal("租期恢复重复 Sync、漏掉 Alert 或改变了业务消息")
+	}
+}
