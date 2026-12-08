@@ -450,43 +450,34 @@ func TestAssembledPushComposeLeaseRotationDelaysNewAlert(t *testing.T) {
 
 	now = oldNow.Add(pushComposeTTL + time.Nanosecond)
 	business := syncAttemptBusinessState(t, other)
-	freshAlertRow := syncMergeRows(t, other)[secondAlert.Snapshot.ID]
-	// 冻结的注册不匹配行为会在抢占时保留旧候选，阻塞更新的 Alert。
-	// 每次仅旧候选再取得租约，Begin 不增加尝试，Sync 仍可在首轮完成。
-	var lastLease []any
-	for range 2 {
-		at := now
-		pushComposeRun(t, contend)
-		rows := syncMergeRows(t, other)
-		leased := rows[oldID]
-		if reflect.DeepEqual(leased[19], oldRow[19]) || leased[19] == nil ||
-			leased[20] != at.Add(pushComposeTTL).UnixNano() || !reflect.DeepEqual(freshAlertRow, rows[secondAlert.Snapshot.ID]) {
-			t.Fatal("未复现轮换后旧候选重复持有设备租约而新提醒仍排队")
-		}
-		want := append([]any(nil), oldRow...)
-		want[19], want[20] = leased[19], leased[20]
-		if !reflect.DeepEqual(want, leased) {
-			t.Fatal("重领旧任务改变了原快照或尝试字段")
-		}
-		lastLease = leased
-		now = at.Add(pushComposeTTL + time.Nanosecond)
-	}
-	if !reflect.DeepEqual(calls, []string{"sync"}) {
-		t.Fatal("旧 Alert 被派发，或 Sync 受到错误影响", calls)
-	}
-	pushComposeResult(t, other, secondSync, "accepted", 1, "accepted", oldNow.Add(pushComposeTTL+time.Nanosecond), secondSync.NextAttemptAt)
-
-	// 越过旧快照期限后，仍在自身有效期内的新提醒可正常使用新注册。
-	now = firstAlert.Snapshot.ExpiresAt
-	if !now.Before(secondAlert.Snapshot.ExpiresAt) {
-		t.Fatal("测试未建立新旧任务期限差")
+	if !now.Before(firstAlert.Snapshot.ExpiresAt) {
+		t.Fatal("旧租约到期后的第一轮必须早于旧提醒期限")
 	}
 	pushComposeRun(t, contend)
+	if !reflect.DeepEqual(calls, []string{"sync", "alert"}) {
+		t.Fatal("旧租约结束后首轮未派发两个新待办", calls)
+	}
+	pushComposeResult(t, other, secondSync, "accepted", 1, "accepted", now, secondSync.NextAttemptAt)
 	pushComposeResult(t, other, secondAlert, "accepted", 1, "accepted", now, secondAlert.NextAttemptAt)
-	lastLease[4], lastLease[19], lastLease[20] = "queued", nil, nil
-	if !reflect.DeepEqual(calls, []string{"sync", "alert"}) ||
-		!reflect.DeepEqual(lastLease, syncMergeRows(t, other)[oldID]) || business != syncAttemptBusinessState(t, other) {
-		t.Fatal("到期恢复覆盖了旧任务快照、尝试字段或业务数据")
+
+	// 回收只清除旧任务的租约，保留原快照、尝试和期限。
+	wantOld := append([]any(nil), oldRow...)
+	wantOld[4], wantOld[19], wantOld[20] = "queued", nil, nil
+	afterDispatch := alertCreateDBState(t, other)
+	if !reflect.DeepEqual(wantOld, syncMergeRows(t, other)[oldID]) || business != syncAttemptBusinessState(t, other) {
+		t.Fatal("回收覆盖了旧任务快照、尝试字段或业务数据")
+	}
+
+	// 下一轮和旧提醒到期时都不能再次占位、派发或清理旧任务。
+	for _, at := range []time.Time{now.Add(pushComposeTTL + time.Nanosecond), firstAlert.Snapshot.ExpiresAt} {
+		now = at
+		if !now.Before(secondAlert.Snapshot.ExpiresAt) {
+			t.Fatal("测试未建立新旧任务期限差")
+		}
+		pushComposeRun(t, contend)
+		if !reflect.DeepEqual(calls, []string{"sync", "alert"}) || afterDispatch != alertCreateDBState(t, other) {
+			t.Fatal("旧提醒期限前后再次派发或改写了持久状态", calls)
+		}
 	}
 }
 

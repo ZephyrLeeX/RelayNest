@@ -36,6 +36,7 @@ func reserveJobsTx(ctx context.Context, tx *sql.Tx, now time.Time, ttl time.Dura
 	err := jobSavepoint(ctx, tx, func() error {
 		// 用途、提供方和原始提醒资格先过滤，再选每设备最早候选及全局批次。
 		// 其它 scope 的较早行不能占本 scope 的 rank/limit，也不补造旧提醒资格。
+		// 仅更高且有效的同会话同提供方注册可排除 OPush 旧快照，注册类型和 token 字节长度与发送前复核一致。
 		// holder 检查和下方回收仍跨用途，保持同设备租约独占。
 		rows, err := tx.QueryContext(ctx, `WITH candidates AS (
  SELECT p.id,p.next_attempt_at,p.device_id,
@@ -43,7 +44,14 @@ func reserveJobsTx(ctx context.Context, tx *sql.Tx, now time.Time, ttl time.Dura
  FROM push_jobs p JOIN sessions s ON s.id=p.session_id AND s.device_id=p.device_id
  JOIN administrator a ON a.id=1 AND a.auth_generation=s.auth_generation
  WHERE (?=0 OR (?=1 AND p.purpose='sync')
- OR (?=3 AND p.purpose='alert' AND p.provider='opush' AND p.alert_eligible=1))
+ OR (?=3 AND p.purpose='alert' AND p.provider='opush' AND p.alert_eligible=1
+     AND NOT EXISTS(
+       SELECT 1 FROM device_push_registrations r
+       WHERE r.session_id=p.session_id AND r.provider=p.provider
+         AND typeof(r.session_id)='text' AND typeof(r.provider)='text'
+         AND typeof(p.registration_version)='integer' AND p.registration_version>=1
+         AND typeof(r.registration_version)='integer' AND r.registration_version>p.registration_version
+         AND typeof(r.token)='text' AND length(CAST(r.token AS BLOB)) BETWEEN 1 AND 16384)))
  AND (p.state='queued' OR (p.state='leased' AND p.lease_until_ns<=?))
  AND p.next_attempt_at<=? AND p.expires_at_ns>?
  AND s.client_type='android' AND s.revoked=0 AND s.auth_generation=p.session_generation

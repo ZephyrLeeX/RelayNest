@@ -301,6 +301,190 @@ func TestReserveOPushAlertsAlertHolderRecoveryAndReopen(t *testing.T) {
 	}
 }
 
+func TestReserveOPushAlertsRotatedHolderAcrossStoresAndReopen(t *testing.T) {
+	f := jobSetup(t)
+	s := f.session(t, jobDeviceA)
+	old := f.opushSnapshot(t, s)
+	jobCreate(t, f, old)
+	jobSQL(t, f.store, `UPDATE push_jobs SET attempt=3 WHERE id=?`, old.ID)
+	first := push.NewJobRepository(f.store)
+	second := push.NewJobRepository(f.other)
+	held, err := first.ReserveOPushAlerts(jobContext, f.now, time.Minute, 1)
+	if err != nil || !reflect.DeepEqual(scopeIDs(held), []string{old.ID}) {
+		t.Fatal("未轮换时旧提醒未正常领取", scopeIDs(held), err)
+	}
+
+	jobSQL(t, f.store, `UPDATE device_push_registrations SET registration_version=2 WHERE session_id=? AND provider='opush'`, s.ID)
+	expiry := f.now.Add(time.Minute)
+	before := scopeRows(t, f.other)
+	if got, err := second.ReserveOPushAlerts(jobContext, expiry, time.Minute, 1); err != nil ||
+		len(got) != 0 || !reflect.DeepEqual(before, scopeRows(t, f.other)) {
+		t.Fatal("没有新候选时旧提醒被领取或回收", scopeIDs(got), err)
+	}
+	current := f.opushSnapshot(t, s)
+	current.RegistrationVersion = 2
+	jobCreate(t, f, current)
+	if got, err := second.ReserveOPushAlerts(jobContext, expiry.Add(-time.Nanosecond), time.Minute, 1); err != nil ||
+		len(got) != 0 || !reflect.DeepEqual(before[0], scopeRows(t, f.other)[0]) {
+		t.Fatal("轮换绕过或改写了活跃租约", scopeIDs(got), err)
+	}
+
+	start := make(chan struct{})
+	type reservationResult struct {
+		jobs []push.JobReservation
+		err  error
+	}
+	results := make(chan reservationResult, 2)
+	for _, repo := range []*push.JobRepository{first, second} {
+		go func() {
+			<-start
+			jobs, err := repo.ReserveOPushAlerts(jobContext, expiry, time.Minute, 1)
+			results <- reservationResult{jobs: jobs, err: err}
+		}()
+	}
+	close(start)
+	var winners []push.JobReservation
+	for range 2 {
+		result := <-results
+		if result.err != nil {
+			t.Error(result.err)
+		}
+		winners = append(winners, result.jobs...)
+	}
+	if len(winners) != 1 || winners[0].Job.Snapshot != current {
+		t.Fatal("到期的双 Store 竞争未唯一领取新版提醒", scopeIDs(winners))
+	}
+	wantOld := append([]any(nil), before[0]...)
+	wantOld[4], wantOld[19], wantOld[20] = "queued", nil, nil
+	if !reflect.DeepEqual(wantOld, scopeRows(t, f.store)[0]) {
+		t.Fatal("回收改写了旧快照、尝试或期限")
+	}
+	if changed, err := first.Release(jobContext, held[0].Lease, expiry); err != nil || changed {
+		t.Fatal("旧租约句柄仍可释放", err)
+	}
+	for _, store := range []*storage.Store{f.other, f.store} {
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened, err := storage.Open(jobContext, f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	got, err := push.NewJobRepository(reopened).ReserveOPushAlerts(jobContext, expiry.Add(time.Minute), time.Minute, 1)
+	if err != nil || len(got) != 1 || got[0].Job.Snapshot != current ||
+		!reflect.DeepEqual(wantOld, scopeRows(t, reopened)[0]) {
+		t.Fatal("重开后未继续领取当前版本，或旧快照被改写", scopeIDs(got), err)
+	}
+}
+
+func TestReserveOPushAlertsRequiresHigherValidMatchingRegistration(t *testing.T) {
+	// 使用多字节文本区分 SQLite 字符长度和租约复核使用的字节长度。
+	maxToken := strings.Repeat("界", 5461) + "a"
+	for _, tc := range []struct {
+		name           string
+		version, token any
+		filtered       bool
+	}{
+		{name: "equal", version: 2, token: "x"},
+		{name: "lower", version: 1, token: "x"},
+		{name: "missing"},
+		{name: "tombstone", version: 3},
+		{name: "noninteger_version", version: 3.5, token: "x"},
+		{name: "nontext_token", version: 3, token: []byte("x")},
+		{name: "empty_token", version: 3, token: ""},
+		{name: "over_byte_limit", version: 3, token: maxToken + "a"},
+		{name: "upper_byte_limit", version: 3, token: maxToken, filtered: true},
+		{name: "lower_byte_limit", version: 3, token: "x", filtered: true},
+		{name: "other_provider"},
+		{name: "other_session_same_device"},
+		{name: "other_device"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := jobSetup(t)
+			s := f.session(t, jobDeviceA)
+			old := f.opushSnapshot(t, s)
+			jobSQL(t, f.store, `UPDATE device_push_registrations SET registration_version=2 WHERE session_id=? AND provider='opush'`, s.ID)
+			old.RegistrationVersion = 2
+			jobCreate(t, f, old)
+
+			switch tc.name {
+			case "missing":
+				jobSQL(t, f.store, `DELETE FROM device_push_registrations WHERE session_id=? AND provider='opush'`, s.ID)
+			case "other_provider":
+				jobSQL(t, f.store, `UPDATE device_push_registrations SET registration_version=3 WHERE session_id=? AND provider='fcm'`, s.ID)
+			case "other_session_same_device", "other_device":
+				device := jobDeviceA
+				if tc.name == "other_device" {
+					device = jobDeviceB
+				}
+				other := f.session(t, device)
+				jobSQL(t, f.store, `INSERT INTO device_push_registrations VALUES(?,'opush',3,'other-token',?)`,
+					other.ID, f.now.Format(time.RFC3339Nano))
+			default:
+				// 只在夹具写入异常持久数据时关闭 CHECK，生产领取使用原约束。
+				jobSQL(t, f.store, `PRAGMA ignore_check_constraints=ON;
+ UPDATE device_push_registrations SET registration_version=?,token=? WHERE session_id=? AND provider='opush';
+ PRAGMA ignore_check_constraints=OFF`, tc.version, tc.token, s.ID)
+			}
+
+			before := scopeRows(t, f.store)
+			got, err := push.NewJobRepository(f.store).ReserveOPushAlerts(jobContext, f.now, time.Minute, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.filtered {
+				if len(got) != 0 || !reflect.DeepEqual(before, scopeRows(t, f.store)) {
+					t.Fatal("更高有效版本存在时仍领取或改写了旧提醒", scopeIDs(got))
+				}
+			} else if len(got) != 1 || got[0].Job.Snapshot != old {
+				t.Fatal("无更高有效版本时改变了旧提醒的领取", scopeIDs(got))
+			}
+		})
+	}
+}
+
+func TestReserveOPushAlertsPreservesInvalidJobVersionFailure(t *testing.T) {
+	f := jobSetup(t)
+	s := f.session(t, jobDeviceA)
+	old := f.opushSnapshot(t, s)
+	jobCreate(t, f, old)
+	jobSQL(t, f.store, `UPDATE device_push_registrations SET registration_version=2 WHERE session_id=? AND provider='opush'`, s.ID)
+	current := f.opushSnapshot(t, s)
+	current.RegistrationVersion = 2
+	jobCreate(t, f, current)
+	jobSQL(t, f.store, `DROP TRIGGER push_jobs_snapshot_immutable; PRAGMA ignore_check_constraints=ON;
+ UPDATE push_jobs SET registration_version=1.5 WHERE id=?; PRAGMA ignore_check_constraints=OFF`, old.ID)
+
+	before := scopeRows(t, f.store)
+	got, err := push.NewJobRepository(f.store).ReserveOPushAlerts(jobContext, f.now, time.Minute, 1)
+	if err == nil || len(got) != 0 || !reflect.DeepEqual(before, scopeRows(t, f.store)) {
+		t.Fatal("错误的旧版本被当成轮换或造成部分写入", scopeIDs(got), err)
+	}
+}
+
+func TestReserveRotationFilterIsOPushAlertScoped(t *testing.T) {
+	f := jobSetup(t)
+	s := f.session(t, jobDeviceA)
+	silent, alert := f.snapshot(t, s, "sync"), f.opushSnapshot(t, s)
+	jobCreate(t, f, silent)
+	jobCreate(t, f, alert)
+	jobSQL(t, f.store, `UPDATE device_push_registrations SET registration_version=2 WHERE session_id=?`, s.ID)
+	repo := push.NewJobRepository(f.store)
+	at := f.now.Add(time.Minute)
+	got, err := repo.ReserveSync(jobContext, f.now, time.Minute, 1)
+	if err != nil || !reflect.DeepEqual(scopeIDs(got), []string{silent.ID}) {
+		t.Fatal("轮换过滤影响了 Sync 预留", scopeIDs(got), err)
+	}
+	// 到期后先让较早的 Sync 退避，直接验证通用领取仍可选中旧 OPush 快照。
+	jobSQL(t, f.store, `UPDATE push_jobs SET next_attempt_at=? WHERE id=?`, at.Add(time.Second).Format(opushTimestamp), silent.ID)
+	got, err = repo.Reserve(jobContext, at, time.Minute, 1)
+	if err != nil || !reflect.DeepEqual(scopeIDs(got), []string{alert.ID}) {
+		t.Fatal("轮换过滤影响了通用预留", scopeIDs(got), err)
+	}
+}
+
 func TestReserveOPushAlertsDueExpiryAndSessionBoundaries(t *testing.T) {
 	for _, scenario := range []string{"future", "expiry", "idle", "absolute", "revoked", "generation", "client"} {
 		t.Run(scenario, func(t *testing.T) {
