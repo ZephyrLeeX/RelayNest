@@ -735,3 +735,171 @@ func TestAssembledPushComposeSQLRecovery(t *testing.T) {
 		t.Fatal("租期恢复重复 Sync、漏掉 Alert 或改变了业务消息")
 	}
 }
+
+func pushComposeAssertTwoJobKeys(t *testing.T, f *botHTTPFixture, syncJob, alertJob push.Job) {
+	t.Helper()
+	rows := syncMergeRows(t, f)
+	if len(rows) != 2 || rows[syncJob.Snapshot.ID] == nil || rows[alertJob.Snapshot.ID] == nil {
+		t.Fatalf("待办键集合应只包含首创的 FCM Sync 和 OPush Alert，实际 %d 条", len(rows))
+	}
+}
+
+func TestAssembledPushComposeExhaustion(t *testing.T) {
+	f := pushComposeFixture(t)
+	bot := clientMessageBot(t, f)
+	status, raw, headers := syncCreateRequest(f, bot, false, clientMessageKey)
+	message := syncCreateReceipt(t, status, raw, headers, false)
+	syncJob, alertJob := pushComposeJobs(t, f, message.ID)
+	pushComposeAssertTwoJobKeys(t, f, syncJob, alertJob)
+	business := syncAttemptBusinessState(t, f)
+
+	now := alertJob.Snapshot.CreatedAt.Add(time.Second)
+	startedAt := now
+	clock := func() time.Time { return now }
+	var syncCalls, alertCalls int
+	dispatchSync := func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		pushComposeSyncEnvelope(t, envelope, syncJob)
+		syncCalls++
+		return push.SyncAccepted, nil
+	}
+	dispatchAlert := func(_ context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		pushComposeAlertEnvelope(t, envelope, alertJob)
+		alertCalls++
+		return push.AlertUnknownDelivery, nil
+	}
+	pushComposeRun(t, pushComposeCycle(f, clock, clock, dispatchSync, dispatchAlert))
+	other := pushComposeSecondStore(t, f)
+	run := pushComposeCycle(other, clock, clock, dispatchSync, dispatchAlert)
+	pushComposeResult(t, other, syncJob, "accepted", 1, "accepted", startedAt, syncJob.NextAttemptAt)
+
+	// 七次退避之后，第八次仍用原提醒信封派发，但不再排重试。
+	delays := []time.Duration{10 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second,
+		160 * time.Second, 320 * time.Second, 10 * time.Minute}
+	for i, delay := range delays {
+		attempt := int64(i + 1)
+		if alertCalls != int(attempt) || syncCalls != 1 {
+			t.Fatalf("第 %d 次退避的派发计数不符，Sync=%d Alert=%d", attempt, syncCalls, alertCalls)
+		}
+		pushComposeResult(t, other, alertJob, "queued", attempt, "unknown_delivery", now, now.Add(delay))
+		pushComposeAssertTwoJobKeys(t, other, syncJob, alertJob)
+		_, persisted := pushComposeJobs(t, other, message.ID)
+		next := persisted.NextAttemptAt
+		before := alertCreateDBState(t, other)
+		now = next.Add(-time.Nanosecond)
+		pushComposeRun(t, run)
+		if syncCalls != 1 || alertCalls != int(attempt) || before != alertCreateDBState(t, other) {
+			t.Fatalf("第 %d 次退避提前触发或改写了持久状态", attempt)
+		}
+		now = next
+		pushComposeRun(t, run)
+	}
+
+	if syncCalls != 1 || alertCalls != 8 {
+		t.Fatalf("耗尽派发计数不符，Sync=%d Alert=%d", syncCalls, alertCalls)
+	}
+	pushComposeResult(t, other, alertJob, "degraded", 8, "unknown_delivery", now, now)
+	pushComposeResult(t, other, syncJob, "accepted", 1, "accepted", startedAt, syncJob.NextAttemptAt)
+	pushComposeAssertTwoJobKeys(t, other, syncJob, alertJob)
+	if business != syncAttemptBusinessState(t, other) {
+		t.Fatal("推送耗尽改写了消息、业务投递、回执、共享已读或注册")
+	}
+
+	// 超过最大退避且仍在原期限内，避免用期限掩盖多出的第九次派发。
+	now = now.Add(10*time.Minute + time.Nanosecond)
+	if !now.Before(alertJob.Snapshot.ExpiresAt) {
+		t.Fatal("耗尽后的复查必须早于 Alert 原期限")
+	}
+	final := alertCreateDBState(t, other)
+	pushComposeRun(t, run)
+	if syncCalls != 1 || alertCalls != 8 || final != alertCreateDBState(t, other) {
+		t.Fatal("耗尽后再次派发或改写了 SQLite 状态")
+	}
+	status, replay, headers := syncCreateRequest(f, bot, false, clientMessageKey)
+	syncCreateReceipt(t, status, replay, headers, false)
+	pushComposeRun(t, run)
+	pushComposeAssertTwoJobKeys(t, other, syncJob, alertJob)
+	if replay != raw || syncCalls != 1 || alertCalls != 8 || final != alertCreateDBState(t, other) {
+		t.Fatal("耗尽后的同键重放改变了回执、业务或推送")
+	}
+}
+
+func TestAssembledPushComposeExpiry(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		delta          time.Duration
+		finishAtExpiry bool
+	}{
+		{name: "before", delta: -time.Nanosecond},
+		{name: "exact"},
+		{name: "after", delta: time.Nanosecond},
+		{name: "result_at_expiry", delta: -time.Nanosecond, finishAtExpiry: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := pushComposeFixture(t)
+			bot := clientMessageBot(t, f)
+			status, raw, headers := syncCreateRequest(f, bot, false, clientMessageKey)
+			message := syncCreateReceipt(t, status, raw, headers, false)
+			other := pushComposeSecondStore(t, f)
+			syncJob, alertJob := pushComposeJobs(t, other, message.ID)
+			pushComposeAssertTwoJobKeys(t, other, syncJob, alertJob)
+			expiry := alertJob.Snapshot.ExpiresAt
+			start := expiry.Add(tc.delta)
+			if !expiry.Equal(syncJob.Snapshot.ExpiresAt) || syncJob.State != "queued" || alertJob.State != "queued" ||
+				syncJob.Attempt != 0 || alertJob.Attempt != 0 ||
+				!syncJob.NextAttemptAt.Before(start) || !alertJob.NextAttemptAt.Before(start) {
+				t.Fatal("期限试验必须使用真实首创且已到派发时间的双用途待办")
+			}
+			now := start
+			clock := func() time.Time { return now }
+			before := alertCreateDBState(t, other)
+			business := syncAttemptBusinessState(t, other)
+			var beforeLateResult [32]byte
+			var syncCalls, alertCalls int
+			run := pushComposeCycle(other, clock, clock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+				pushComposeSyncEnvelope(t, envelope, syncJob)
+				syncCalls++
+				return push.SyncAccepted, nil
+			}, func(_ context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+				pushComposeAlertEnvelope(t, envelope, alertJob)
+				alertCalls++
+				if tc.finishAtExpiry {
+					// 此处开始时原 lease 有效，只推进 fake 返回后 Apply 使用的时钟。
+					beforeLateResult = alertCreateDBState(t, other)
+					now = expiry
+				}
+				return push.AlertUnknownDelivery, nil
+			})
+			pushComposeRun(t, run)
+			pushComposeAssertTwoJobKeys(t, other, syncJob, alertJob)
+			if !start.Before(expiry) {
+				if syncCalls != 0 || alertCalls != 0 || before != alertCreateDBState(t, other) {
+					t.Fatal("已到期限的排队任务被派发或改写")
+				}
+				return
+			}
+
+			if syncCalls != 1 || alertCalls != 1 || business != syncAttemptBusinessState(t, other) {
+				t.Fatal("期限前一纳秒未分别派发一次，或改写了业务数据")
+			}
+			pushComposeResult(t, other, syncJob, "accepted", 1, "accepted", start, syncJob.NextAttemptAt)
+			if tc.finishAtExpiry {
+				if alertCreateCount(t, other, `SELECT count(*) FROM push_jobs WHERE id=? AND state='leased'
+ AND length(lease_hash)=32 AND lease_until_ns>? AND attempt=1 AND attempt_started_at_ns=?
+ AND attempt_lease_hash=lease_hash AND attempt_lease_until_ns=lease_until_ns
+ AND result_kind IS NULL AND result_at_ns IS NULL`, alertJob.Snapshot.ID, expiry.UnixNano(), start.UnixNano()) != 1 ||
+					beforeLateResult != alertCreateDBState(t, other) {
+					t.Fatal("期限瞬间的迟到结果改写了仍有效的租约或其他持久数据")
+				}
+			} else {
+				// 期限前仍可派发和记录结果，退避时间越过期限则直接降级。
+				pushComposeResult(t, other, alertJob, "degraded", 1, "unknown_delivery", start, alertJob.NextAttemptAt)
+			}
+			final := alertCreateDBState(t, other)
+			now = expiry.Add(time.Nanosecond)
+			pushComposeRun(t, run)
+			if syncCalls != 1 || alertCalls != 1 || final != alertCreateDBState(t, other) {
+				t.Fatal("越过原期限后再次派发或改写了持久状态")
+			}
+		})
+	}
+}
