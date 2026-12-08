@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"relaynest/server/internal/changes"
+	"relaynest/server/internal/devices"
 	"relaynest/server/internal/push"
 	"relaynest/server/internal/storage"
 )
@@ -479,6 +484,204 @@ func TestAssembledPushComposeLeaseRotationDelaysNewAlert(t *testing.T) {
 			t.Fatal("旧提醒期限前后再次派发或改写了持久状态", calls)
 		}
 	}
+}
+
+func TestAssembledPushComposeModeCAS(t *testing.T) {
+	const vendorVersion = 3
+	const noneVersion = vendorVersion + 1
+
+	f := pushComposeFixture(t)
+	other := pushComposeSecondStore(t, f)
+	bot := clientMessageBot(t, f)
+	status, raw, headers := syncCreateRequest(f, bot, false, clientMessageKey)
+	first := syncCreateReceipt(t, status, raw, headers, false)
+	firstSync, firstAlert := pushComposeJobs(t, other, first.ID)
+	if firstSync.Snapshot.SettingsVersion != vendorVersion || firstAlert.Snapshot.SettingsVersion != vendorVersion {
+		t.Fatal("切换前的双用途快照未记录 vendor 版本")
+	}
+
+	oldNow := firstAlert.Snapshot.CreatedAt.Add(time.Second)
+	leaseUntil := oldNow.Add(pushComposeTTL)
+	oldClock := func() time.Time { return oldNow }
+	entered := make(chan push.OPushAlertEnvelope, 1)
+	release := make(chan struct{})
+	done := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	var runErr error
+	var firstSyncCalls []push.SyncEnvelope
+	run := pushComposeCycle(f, oldClock, oldClock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		firstSyncCalls = append(firstSyncCalls, envelope)
+		return push.SyncAccepted, nil
+	}, func(ctx context.Context, envelope push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		entered <- envelope
+		select {
+		case <-release:
+			return push.AlertTargetInvalid, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+	go func() {
+		defer close(done)
+		runErr = run()
+	}()
+	t.Cleanup(func() {
+		unblock()
+		select {
+		case <-done:
+		case <-time.After(pushComposeTimeout):
+			t.Error("原 Scheduler 未退出")
+		}
+	})
+	select {
+	case envelope := <-entered:
+		pushComposeAlertEnvelope(t, envelope, firstAlert)
+	case <-done:
+		t.Fatalf("第一轮提前退出: %v", runErr)
+	case <-time.After(pushComposeTimeout):
+		t.Fatal("原 Scheduler 未进入 Alert adapter")
+	}
+	if len(firstSyncCalls) != 1 {
+		t.Fatal("旧消息的 Sync 未在在途 Alert 前派发")
+	}
+	pushComposeSyncEnvelope(t, firstSyncCalls[0], firstSync)
+	pushComposeResult(t, other, firstSync, "accepted", 1, "accepted", oldNow, firstSync.NextAttemptAt)
+	oldJobs := syncMergeRows(t, other)
+	if len(oldJobs) != 2 || alertCreateCount(t, other, `SELECT count(*) FROM push_jobs WHERE id=? AND state='leased'
+ AND attempt=1 AND length(lease_hash)=32 AND lease_until_ns=?
+ AND attempt_lease_hash=lease_hash AND attempt_lease_until_ns=lease_until_ns AND attempt_started_at_ns=?
+ AND result_kind IS NULL AND result_at_ns IS NULL`, firstAlert.Snapshot.ID, leaseUntil.UnixNano(), oldNow.UnixNano()) != 1 {
+		t.Fatal("切换前缺少原始待办或在途 Alert 租约")
+	}
+	registrations := func() string {
+		t.Helper()
+		var state string
+		if err := other.store.Read(context.Background(), func(tx *sql.Tx) error {
+			// 私有注册值只在内存中比较，失败时不打印。
+			return tx.QueryRow(`SELECT json_group_array(json_array(session_id,provider,registration_version,typeof(token),hex(token),updated_at))
+ FROM (SELECT * FROM device_push_registrations ORDER BY session_id,provider)`).Scan(&state)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	oldRegistrations := registrations()
+	changeCount := alertCreateCount(t, other, `SELECT count(*) FROM changes`)
+
+	before := alertCreateDBState(t, other)
+	status, raw, headers = f.admin("PUT", assembledNotificationsPath, assembledNotifications(vendorVersion-1, "none"))
+	conflict := assertAssembledPush(t, status, http.StatusConflict, raw, headers, "SETTINGS_CONFLICT")
+	if string(conflict["latest_settings_version"]) != "3" || string(conflict["recovery_path"]) != `"/devices/current/notifications"` ||
+		string(conflict["retryable"]) != "false" || before != alertCreateDBState(t, other) {
+		t.Fatal("错误版本 CAS 的恢复信息或 SQLite 状态不符")
+	}
+
+	status, raw, headers = f.admin("PUT", assembledNotificationsPath, assembledNotifications(vendorVersion, "none"))
+	assertAssembledPush(t, status, http.StatusOK, raw, headers, "")
+	var applied devices.NotificationSettingsState
+	if err := json.Unmarshal([]byte(raw), &applied); err != nil {
+		t.Fatal(err)
+	}
+	if applied.Settings.DeviceID != alertCreateDevice || applied.Settings.SettingsVersion != noneVersion ||
+		applied.Settings.NotifyChannel != "none" || applied.Settings.NotifyProvider != nil {
+		t.Fatal("正确版本 CAS 未返回新模式")
+	}
+	if alertCreateCount(t, other, `SELECT count(*) FROM device_notification_settings
+ WHERE device_id=? AND settings_version=? AND json_extract(configuration,'$.notify_channel')='none'
+ AND json_type(configuration,'$.notify_provider')='null'`, alertCreateDevice, noneVersion) != 1 ||
+		alertCreateCount(t, other, `SELECT count(*) FROM changes WHERE type=? AND entity_id=? AND revision=? AND bot_id IS NULL`,
+			changes.DeviceNotificationsUpdated, alertCreateDevice, noneVersion) != 1 ||
+		alertCreateCount(t, other, `SELECT count(*) FROM changes`) != changeCount+1 ||
+		oldRegistrations != registrations() || !reflect.DeepEqual(oldJobs, syncMergeRows(t, other)) {
+		t.Fatal("成功切换未原子持久化偏好和唯一 typed change，或改写了旧注册和待办")
+	}
+
+	before = alertCreateDBState(t, other)
+	status, raw, headers = f.admin("PUT", assembledNotificationsPath, assembledNotifications(noneVersion, "vendor"))
+	assertAssembledPush(t, status, http.StatusUnprocessableEntity, raw, headers, "PROVIDER_NOT_READY")
+	if before != alertCreateDBState(t, other) {
+		t.Fatal("未就绪厂商重入改写了 SQLite 状态")
+	}
+
+	status, raw, headers = syncCreateRequest(f, bot, false, alertCreateNextKey)
+	second := syncCreateReceipt(t, status, raw, headers, false)
+	var secondSync push.Job
+	for _, job := range syncCreateJobs(t, other) {
+		if job.Snapshot.MessageID == second.ID && job.Snapshot.Purpose == "sync" {
+			secondSync = job
+		}
+	}
+	fresh := secondSync.Snapshot
+	rows := syncMergeRows(t, other)
+	if fresh.ID == "" || fresh.Provider != "fcm" || fresh.AlertEligible || fresh.SettingsVersion != noneVersion ||
+		fresh.SessionID != firstSync.Snapshot.SessionID || fresh.DeviceID != firstSync.Snapshot.DeviceID ||
+		fresh.RegistrationVersion != firstSync.Snapshot.RegistrationVersion || secondSync.State != "queued" || secondSync.Attempt != 0 ||
+		len(rows) != 3 || rows[fresh.ID] == nil ||
+		!reflect.DeepEqual(oldJobs[firstSync.Snapshot.ID], rows[firstSync.Snapshot.ID]) ||
+		!reflect.DeepEqual(oldJobs[firstAlert.Snapshot.ID], rows[firstAlert.Snapshot.ID]) {
+		t.Fatal("切换后待办键集合或新 Sync 快照不符")
+	}
+
+	now := oldNow
+	if now.Before(secondSync.NextAttemptAt) {
+		now = secondSync.NextAttemptAt
+	}
+	if !now.Before(leaseUntil) {
+		t.Fatal("新待办须在原租约有效期内到期可领")
+	}
+	clock := func() time.Time { return now }
+	var syncCalls []push.SyncEnvelope
+	var alertCalls int
+	contend := pushComposeCycle(other, clock, clock, func(_ context.Context, envelope push.SyncEnvelope) (push.SyncOutcome, error) {
+		syncCalls = append(syncCalls, envelope)
+		return push.SyncAccepted, nil
+	}, func(_ context.Context, _ push.OPushAlertEnvelope) (push.AlertOutcome, error) {
+		alertCalls++
+		return push.AlertAccepted, nil
+	})
+	before = alertCreateDBState(t, other)
+	pushComposeRun(t, contend)
+	if len(syncCalls) != 0 || alertCalls != 0 || before != alertCreateDBState(t, other) {
+		t.Fatal("另一 Store 在旧租约有效期内派发或改写了待办")
+	}
+
+	unblock()
+	select {
+	case <-done:
+		if !errors.Is(runErr, context.Canceled) {
+			t.Fatal(runErr)
+		}
+	case <-time.After(pushComposeTimeout):
+		t.Fatal("原 Scheduler 未处理旧设置版本的无效目标结果")
+	}
+	if before != alertCreateDBState(t, other) {
+		t.Fatal("旧设置版本的迟到结果污染了当前 SQLite 状态")
+	}
+
+	now = leaseUntil
+	if !now.Before(firstAlert.Snapshot.ExpiresAt) || !now.Before(fresh.ExpiresAt) {
+		t.Fatal("租约到期检查须早于旧 Alert 和新 Sync 的期限")
+	}
+	business := syncAttemptBusinessState(t, other)
+	pushComposeRun(t, contend)
+	if len(syncCalls) != 1 || alertCalls != 0 {
+		t.Fatal("原租约结束后未仅派发新 Sync")
+	}
+	pushComposeSyncEnvelope(t, syncCalls[0], secondSync)
+	pushComposeResult(t, other, secondSync, "accepted", 1, "accepted", now, secondSync.NextAttemptAt)
+
+	after := syncMergeRows(t, other)
+	old := after[firstAlert.Snapshot.ID]
+	if len(after) != 3 || old == nil || !reflect.DeepEqual(rows[firstSync.Snapshot.ID], after[firstSync.Snapshot.ID]) ||
+		business != syncAttemptBusinessState(t, other) {
+		t.Fatal("租约恢复改变了原待办键集合、旧 Sync 或业务数据")
+	}
+	wantOld := append([]any(nil), oldJobs[firstAlert.Snapshot.ID]...)
+	wantOld[4], wantOld[19], wantOld[20] = old[4], old[19], old[20]
+	if !reflect.DeepEqual(wantOld, old) {
+		t.Fatal("租约恢复改变了旧 Alert 快照、尝试、结果或期限")
+	}
+	t.Logf("租约结束后的旧设置版本 Alert 状态=%s，新租约=%t", old[4], old[20] == now.Add(pushComposeTTL).UnixNano())
 }
 
 func TestAssembledPushComposeSQLRecovery(t *testing.T) {
