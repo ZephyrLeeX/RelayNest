@@ -18,7 +18,7 @@ Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件
 
 - A2 的准确产品集成检查点为 `resume/backend-20261026@ee62b405e567b5f86c1e9989641a8837cec1ac44`，server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。[A2 完整归档](COMPLETED.md#g5-be10-a2-source-read-termination) 记录三向验证、A01 独审及 I01 集成。[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 及此前有限叶的完整证据见各自归档。
 - 当前产品集成检查点为 `resume/backend-20261026@595fa7fc5b369e73a6445e135e233a4d998560fe`，完整 tree `d1b8c9723307a1dfcef72adc6bca21b093772303`，server tree `2d7388c06c0ae8fdd19e116d3e221dbda59c2891`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。全服普通及 Race 各 536 顶层／2949 身份 PASS。注册轮换修复及新验收见 [BE-10-02-OPUSH-ROTATED-CLAIM](COMPLETED.md#g5-be10-opush-rotated-claim)。此前真实 Bot HTTPS 至双 Worker 组合和首次创建验收见 [PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose) 与 [BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`。
-- 后续 `2099129db12d4d2cdbce3b3a32843bdfa4d74b89` 仅新增 [Bot 基础权限回归](COMPLETED.md#g5-be03-rotation-matrix)。生产源码及 Web 同值，Bot 包普通与 Race 各 27 顶层／225 身份 PASS。
+- 后续 `2099129db12d4d2cdbce3b3a32843bdfa4d74b89`、`c91adfb1a95c3406740eb9e6b1905fa615cdcc78` 与 `b02ffd6e3686f755985b8a36451bdc4d3c049dc2` 分别新增 [Bot 基础权限](COMPLETED.md#g5-be03-rotation-matrix)、[推送模式 CAS](COMPLETED.md#g5-be10-push-mode-cas) 与[耗尽／期限](COMPLETED.md#g5-be10-push-exhaustion-expiry) 的组合回归。生产源码及 Web 同值。Bot 包普通与 Race 各 27 顶层／225 身份，最终 cmd 包各 97／508 PASS。
 - queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
 - 固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品。A1 与 A2 的全 server 普通及 race 均 NOT_RUN；部分矩阵、真实 embed 和证据复用的范围见各自归档。下述 Arch 冒烟检查的范围为恢复环境。
 
@@ -588,14 +588,14 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 | READY | 本次复评范围内，可按现有授权直接开工的有限叶已处理完毕。 |
 | NEEDS_USER | queued／未领取、重试后和 Check 到发送之间的 source/read。建议先精确授权只加组合观察用例，再决定是否仅对同事务正向确认缺源／已读的旧 OPush Alert 增加有界终止。 |
 | NEEDS_USER | DND Check 补偿、其他拒绝补 Drop、mismatch 永久终止及领取后 TOCTOU。建议先保留现行为，再逐原因决定。DND 补偿需批准明确的内部拒绝原因与同修订复核，并决定跨 DND 结束边界是否保留重试。配置轮换可能影响排序，先用测试观察。已发出的请求与跨网络并发窗口归原 PUSH-D2/D3 和 BE-10-03。 |
-| DONE | [模式 CAS 本地组合](COMPLETED.md#g5-be10-push-mode-cas) 已按精确授权覆盖。真实厂商激活仍依赖 readiness 和 BE-10-03。耗尽／期限组合已获精确授权，执行状态见下一节。 |
+| DONE | [模式 CAS](COMPLETED.md#g5-be10-push-mode-cas) 与[耗尽／期限](COMPLETED.md#g5-be10-push-exhaustion-expiry) 已按精确授权完成本地组合验收。真实厂商激活仍依赖 readiness 和 BE-10-03，真实历史保留期仍依赖 BE-07-01。 |
 | BLOCKED | 真实保留期与父组合收口依赖 BE-07-01；后者依赖 BE-06-03、BE-05-04，链上 BE-04-02 的 `reply_to` 决策未定。建议保留冻结 OpenAPI 的完整替换语义，另批有限持久化变更；另一选项是明确批准变更契约为现行不可编辑 `reply_to`。 |
 | BLOCKED | BE-10-03-FCM 依赖父 BE-10-02 和安全测试账号／真实环境；OPPO 另依赖 FCM、AND-06／P02-05、G-OPPO。真实厂商发送、凭据和生产生命周期依既有授权门槛。 |
 
 #### 2026-12-08 推送父组合的纯测试接续
 
 - [BE-10-02-PUSH-MODE-CAS](COMPLETED.md#g5-be10-push-mode-cas) 已独审、精确集成并归档。真实设置 PUT 已覆盖错版本、从 vendor 切离、在途结果隔离、Sync 和真实装配拒绝 vendor 重入。
-- **`BE-10-02-PUSH-EXHAUSTION-EXPIRY`，`todo`。** 同一测试文件，由前叶释放路径并精确集成后固定新基线。覆盖真实 Bot HTTPS 到耗尽／期限的现行语义及持久结果，Planner 已确认使用真实 Bot HTTPS 首创以及 SQLite 持久状态，验证第八次失败、期限前和精确期限。
+- [BE-10-02-PUSH-EXHAUSTION-EXPIRY](COMPLETED.md#g5-be10-push-exhaustion-expiry) 已独审、精确集成并归档。验证真 HTTPS／SQLite 下第八次 unknown 降级、无第九次、期限前／精确／之后及到期在途结果隔离。真实历史保留期仍待 BE-07-01。
 
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>

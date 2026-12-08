@@ -28,6 +28,17 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be10-push-exhaustion-expiry"></a>
+
+### BE-10-02-PUSH-EXHAUSTION-EXPIRY HTTPS 待办耗尽与期限
+
+- 终态 `done`（2026-12-08，UTC+8）。用户精确授权 `server/cmd/relaynest/push_compose_test.go` 一条纯测试路径。Planner `/root/planner` 核对 Bot 首创和双 Worker，待模式 CAS 子叶完成并释放同文件后 `todo → ready → running`。`/root/implementer` 提交 `b02ffd6e3686f755985b8a36451bdc4d3c049dc2` 进入 `review`，`/root/auditor` 独立 A01 PASS 后 `integrating`，`/root/integrator` I01 从 `resume/backend-20261026@fee09c2df829cf1808b70a42be568b7f06762407` 精确快进源提交后 `done`。完整 tree `d156f9d740cadb829623aafbe8065a12df8533d1`，server `16f1eea61ff4e39fd3dfd6d00e93203188d4d998`，Web `a93c7865a737912c8833d05df5ebf407b296c378`。路径、index、串行 Go 窗口均释放。
+- 真实 Bot HTTPS／SQLite 组合验证前七次准确退避、第八次 `unknown_delivery` 降级、越过最大退避且原期限未到时无第九次。跨 Store 保持 Sync、业务状态、同键回执与完整待办键。以独立正常待办确认期限前 1ns 可派发，到期点与之后零调用零写。原 lease 仍有效但 Alert 结果刚到期限时，Apply 隔离结果并保留原租约。只验证已存在的持久语义。
+- 实施新跑父定向 5／9，候选定向普通／Race 各 7／15，`go test -json -count=1 -p=1 ./cmd/relaynest` 及同包 `-race -timeout=30m` 各 97／508 PASS。首次身份汇总误取定向日志，对比同基线完整日志后重算通过，原始 Go 日志保持。五个既有 Compose 测试原字节保留，502 个历史 cmd 身份全部保留，仅归一既有 DELETE 随机 UUID 标签。
+- A01 独立新跑父及固定定向普通、固定定向 Race，固定各 7／15 PASS。新增六个身份重复 Race 三轮，且真实 SQLite 同龄未耗尽待办经独立正对照仍可派发。I01 独立新跑 Compose 与真实设置 PUT 普通／Race 各 9／17 PASS，零失败／跳过，vet、gofmt、Git diff 与跟踪输入一致性检查通过。全 cmd 按相同固定提交、261 件受测输入和三件真实 embed 核验复用实施证据。Go 1.27.3、CGO 1，按 Web tree 和三个 SHA256 复用 OPush 注册轮换 I01 的锁版 Web 实际构建产物。
+- 续接纯测试未全服重跑。真实保留期、厂商发送、生产生命周期、移动端及父任务其余范围继续沿 [BE-10-02](BACKEND.md#be-10-02) 的门槛。
+- 证据目录 `/home/lijx/.codex/visualizations/2026/12/08/01a254dd-6b9c-71e3-94c9-ed6c9ce75150/be10-push-exhaustion-expiry`，各子目录 `SHA256SUMS` 摘要为 `implementer` `67ceab109d73802cba771e611aff030ffc0f2f51347cae807e63e6af3dd0fb19`、`auditor` `4ac6c5be8ef79e32162533f12e34b6405fbe1284b91feddb86d0cc8cc01a4be1`、`integrator` `cbaf50df69fe0484ceb28a76b1f6f6c226c7750618ac7b28d8af7cb7a72a26c4`。
+
 <a id="g5-be10-push-mode-cas"></a>
 
 ### BE-10-02-PUSH-MODE-CAS 真实通知设置 PUT 与推送组合
