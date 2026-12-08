@@ -36,7 +36,8 @@ func reserveJobsTx(ctx context.Context, tx *sql.Tx, now time.Time, ttl time.Dura
 	err := jobSavepoint(ctx, tx, func() error {
 		// 用途、提供方和原始提醒资格先过滤，再选每设备最早候选及全局批次。
 		// 其它 scope 的较早行不能占本 scope 的 rank/limit，也不补造旧提醒资格。
-		// 仅更高且有效的同会话同提供方注册可排除 OPush 旧快照，注册类型和 token 字节长度与发送前复核一致。
+		// 仅更高且有效的同会话同提供方注册可排除 OPush 旧快照。
+		// 反查沿用发送前的会话存储守卫，避免 SQLite 类型排序让损坏期限通过外层大小比较。
 		// holder 检查和下方回收仍跨用途，保持同设备租约独占。
 		rows, err := tx.QueryContext(ctx, `WITH candidates AS (
  SELECT p.id,p.next_attempt_at,p.device_id,
@@ -48,6 +49,12 @@ func reserveJobsTx(ctx context.Context, tx *sql.Tx, now time.Time, ttl time.Dura
      AND NOT EXISTS(
        SELECT 1 FROM device_push_registrations r
        WHERE r.session_id=p.session_id AND r.provider=p.provider
+         AND typeof(s.device_id)='text'
+         AND typeof(s.auth_generation)='integer' AND s.auth_generation>=1
+         AND typeof(a.auth_generation)='integer' AND a.auth_generation>=1
+         AND typeof(s.revoked)='integer'
+         AND typeof(s.idle_expires_at)='integer' AND typeof(s.absolute_expires_at)='integer'
+         AND s.idle_expires_at<=s.absolute_expires_at
          AND typeof(r.session_id)='text' AND typeof(r.provider)='text'
          AND typeof(p.registration_version)='integer' AND p.registration_version>=1
          AND typeof(r.registration_version)='integer' AND r.registration_version>p.registration_version

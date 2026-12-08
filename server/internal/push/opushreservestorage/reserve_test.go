@@ -464,6 +464,30 @@ func TestReserveOPushAlertsPreservesInvalidJobVersionFailure(t *testing.T) {
 	}
 }
 
+func TestReserveOPushAlertsPreservesInvalidSessionExpiryFailure(t *testing.T) {
+	f := jobSetup(t)
+	s := f.session(t, jobDeviceA)
+	old := f.opushSnapshot(t, s)
+	jobCreate(t, f, old)
+	jobSQL(t, f.store, `UPDATE device_push_registrations SET registration_version=2 WHERE session_id=? AND provider='opush'`, s.ID)
+	// 数字 BLOB 满足 SQLite 表的期限顺序约束，且比较时排在所有 INTEGER 之后。
+	jobSQL(t, f.store, `UPDATE sessions SET idle_expires_at=X'31',absolute_expires_at=X'32' WHERE id=?`, s.ID)
+	if n := jobCount(t, f.other, `SELECT count(*) FROM sessions WHERE id=?
+ AND typeof(idle_expires_at)='blob' AND typeof(absolute_expires_at)='blob'
+ AND idle_expires_at>? AND absolute_expires_at>?`, s.ID, f.now.UnixNano(), f.now.UnixNano()); n != 1 {
+		t.Fatal("异常期限未满足现有预留的期限比较", n)
+	}
+
+	repo := push.NewJobRepository(f.other)
+	got, err := repo.ReserveOPushAlerts(jobContext, f.now, time.Minute, 1)
+	if err != nil || !reflect.DeepEqual(scopeIDs(got), []string{old.ID}) {
+		t.Fatal("异常会话的旧候选未进入既有复核", scopeIDs(got), err)
+	}
+	if ticket, err := repo.BeginAlert(jobContext, got[0].Lease, f.now); ticket != nil || !errors.Is(err, push.ErrJobData) {
+		t.Fatalf("异常会话未被既有复核拒绝，票据存在=%t，错误=%v", ticket != nil, err)
+	}
+}
+
 func TestReserveRotationFilterIsOPushAlertScoped(t *testing.T) {
 	f := jobSetup(t)
 	s := f.session(t, jobDeviceA)
