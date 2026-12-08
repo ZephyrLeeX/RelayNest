@@ -161,6 +161,101 @@ func TestRotationIsolationAndDisclosure(t *testing.T) {
 		})
 	}
 }
+
+// 在真实 Store 写事务内验证 Bot 身份的授权，不外推到附件内容或队列接口。
+func TestRotationAuthorizationMatrix(t *testing.T) {
+	for _, kind := range []Kind{APIToken, WebhookKey} {
+		t.Run(string(kind), func(t *testing.T) {
+			for _, profile := range []struct {
+				name string
+				caps Capabilities
+			}{
+				{"send_receive", Capabilities{Send: true, Receive: true}},
+				{"send_only", Capabilities{Send: true}},
+				{"receive_only", Capabilities{Receive: true}},
+				{"neither", Capabilities{}},
+			} {
+				t.Run(profile.name, func(t *testing.T) {
+					s, repo, _ := fixture(t)
+					a, b := create(t, repo, profile.caps), create(t, repo, profile.caps)
+					siblingKind, oldSecret := WebhookKey, a.APIToken.Token
+					if kind == WebhookKey {
+						siblingKind, oldSecret = APIToken, a.WebhookKey.Key
+					}
+					old := identityForTest(t, repo, a, kind)
+					sibling := identityForTest(t, repo, a, siblingKind)
+					otherAPI := identityForTest(t, repo, b, APIToken)
+					otherWebhook := identityForTest(t, repo, b, WebhookKey)
+
+					rules := []struct {
+						op                       Operation
+						apiAllows, webhookAllows bool
+					}{
+						{Send, profile.caps.Send, profile.caps.Send},
+						{Edit, profile.caps.Send, false},
+						{Upload, profile.caps.Send, false},
+						{Claim, profile.caps.Receive, false},
+						{ACK, profile.caps.Receive, false},
+						{Renew, profile.caps.Receive, false},
+						{Download, profile.caps.Receive, false},
+						{Manage, false, false},
+					}
+					assert := func(t *testing.T, scope string, i Identity, target string, op Operation, want error) {
+						t.Helper()
+						err := s.Write(ctx, func(tx *sql.Tx) error { return AuthorizeTx(ctx, tx, i, target, op) })
+						if !errors.Is(err, want) {
+							t.Errorf("%s %s: want %v, got %v", scope, op, want, err)
+						}
+					}
+					verify := func(name string, i Identity, credential Kind, owner, other string, revoked bool) {
+						t.Run(name, func(t *testing.T) {
+							for _, rule := range rules {
+								want := ErrForbidden
+								switch {
+								case revoked:
+									want = ErrUnauthorized
+								case credential == APIToken && rule.apiAllows, credential == WebhookKey && rule.webhookAllows:
+									want = nil
+								}
+								assert(t, "own Bot", i, owner, rule.op, want)
+								assert(t, "cross Bot", i, other, rule.op, ErrForbidden)
+							}
+						})
+					}
+					verify("before_selected", old, kind, a.Bot.ID, b.Bot.ID, false)
+					verify("before_sibling", sibling, siblingKind, a.Bot.ID, b.Bot.ID, false)
+					verify("before_other_api", otherAPI, APIToken, b.Bot.ID, a.Bot.ID, false)
+					verify("before_other_webhook", otherWebhook, WebhookKey, b.Bot.ID, a.Bot.ID, false)
+
+					_, secret, _, err := rotateForTest(repo, a.Bot.ID, kind, s.Write, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					fresh, err := repo.Authenticate(ctx, a.Bot.ID, kind, secret)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if fresh.Generation() != old.Generation()+1 {
+						t.Fatal("新身份的凭据代次未推进")
+					}
+					if _, err := repo.Authenticate(ctx, a.Bot.ID, kind, oldSecret); !errors.Is(err, ErrUnauthorized) {
+						t.Fatal("轮换后的旧凭据仍可认证", err)
+					}
+					if current := identityForTest(t, repo, a, siblingKind); current != sibling {
+						t.Fatal("轮换影响了同 Bot 的另一凭据")
+					}
+
+					verify("after_revoked", old, kind, a.Bot.ID, b.Bot.ID, true)
+					verify("after_fresh", fresh, kind, a.Bot.ID, b.Bot.ID, false)
+					verify("after_sibling", sibling, siblingKind, a.Bot.ID, b.Bot.ID, false)
+					verify("after_other_api", otherAPI, APIToken, b.Bot.ID, a.Bot.ID, false)
+					verify("after_other_webhook", otherWebhook, WebhookKey, b.Bot.ID, a.Bot.ID, false)
+				})
+			}
+		})
+	}
+}
+
 func TestLifecycleRollbackMatrix(t *testing.T) {
 	injected := errors.New("injected")
 	for _, kind := range []Kind{APIToken, WebhookKey} {
