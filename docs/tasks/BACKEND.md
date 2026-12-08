@@ -17,7 +17,7 @@ Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件
 ### 当前任务、授权与验证边界
 
 - A2 的准确产品集成检查点为 `resume/backend-20261026@ee62b405e567b5f86c1e9989641a8837cec1ac44`，server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。[A2 完整归档](COMPLETED.md#g5-be10-a2-source-read-termination) 记录三向验证、A01 独审及 I01 集成。[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 及此前有限叶的完整证据见各自归档。
-- 当前产品集成检查点为 `resume/backend-20261026@5ed1f87c5e491f94468d3976a613608d1749c487`，完整 tree `66371533c0c7b9df562df11ba69a31cebfed1b7a`，server tree `014dc7ee68663390ae9a1767484b32107724029c`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。真实 Bot HTTPS 至内部双 Worker 的有限组合见 [BE-10-02-PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose)，Bot API 首次创建的有限验收见 [BE-10-02-BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`，注册轮换缺口见 [BE10-PUSH-COMPOSE-01](#be-10-02-push-compose)。
+- 当前产品集成检查点为 `resume/backend-20261026@595fa7fc5b369e73a6445e135e233a4d998560fe`，完整 tree `d1b8c9723307a1dfcef72adc6bca21b093772303`，server tree `2d7388c06c0ae8fdd19e116d3e221dbda59c2891`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。全服普通及 Race 各 536 顶层／2949 身份 PASS。注册轮换修复及新验收见 [BE-10-02-OPUSH-ROTATED-CLAIM](COMPLETED.md#g5-be10-opush-rotated-claim)。此前真实 Bot HTTPS 至双 Worker 组合和首次创建验收见 [PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose) 与 [BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`。
 - queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
 - 固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品。A1 与 A2 的全 server 普通及 race 均 NOT_RUN；部分矩阵、真实 embed 和证据复用的范围见各自归档。下述 Arch 冒烟检查的范围为恢复环境。
 
@@ -574,8 +574,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 #### 2026-11-20 组合验收归档与注册轮换缺口
 
 - [BE-10-02-PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose) 记录真实 Bot HTTPS、SQLite、内部 Scheduler 双 Worker 与 fake adapter 的有限验收。上方复评保留当时视角，父 BE-10-02 仍 `running`。排队／未领取窗口、DND 补偿、其他拒绝补 Drop、mismatch 永久终止、TOCTOU、模式 CAS 真入口全链、耗尽及期限的父矩阵和跨组件收口，仍沿原门槛。真实保留期依赖 [BE-07-01](#be-07-01)，真实发送及生产生命周期归 [BE-10-03](#be-10-03)，Android 真机／AC-08／AC-09／global 沿原验收。
-- **`BE10-PUSH-COMPOSE-01` OPEN。** 旧版本 OPush Alert 在原租约到期后可重复占位并推迟同设备的新版本 Alert，直到旧提醒期限结束。旧在途结果仍受围栏隔离。原 RED、当前行为见证及独立复验见[有限叶归档](COMPLETED.md#g5-be10-push-compose)。DND Check 拒绝保留租约且解除后可到期再派发，仍按冻结行为单列。
-- **待精确授权 `BE-10-02-OPUSH-ROTATED-CLAIM`。** Planner `/root/planner` 的候选仅在 `server/internal/push/job_claim.go` 的 OPush 预留排序前排除同 Session、同 Provider 已有更高有效注册版本的旧快照，保留活跃租约互斥与原回收语义。仅另改 `server/internal/push/opushreservestorage/reserve_test.go` 和 `server/cmd/relaynest/push_compose_test.go` 做回归，核对旧租约期间正常互斥、到期后由新 Alert 得到派发以及迟到结果隔离。墓碑、缺失注册、DND、其他终止和领取后 TOCTOU 沿原范围。候选尚未获批或派发。
+- `BE10-PUSH-COMPOSE-01` 已关闭，见 [BE-10-02-OPUSH-ROTATED-CLAIM 的独审、集成与全服证据](COMPLETED.md#g5-be10-opush-rotated-claim)。DND Check 拒绝保留租约且可在解除后到期再派发，继续沿用既有行为。
 
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>

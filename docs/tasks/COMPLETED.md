@@ -28,6 +28,20 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be10-opush-rotated-claim"></a>
+
+### BE-10-02-OPUSH-ROTATED-CLAIM OPush 注册轮换后的 Alert 领取
+
+- 终态 `done`（2026-12-08，UTC+8），缺陷 `BE10-PUSH-COMPOSE-01` CLOSED。I01 从 `resume/backend-20261026@0512e34ddb0b099fce1838972792cca454b1f3ce` 经实施 `907e5615a357ec2858fd3f74208cdaedcb594b92`、F01 `595fa7fc5b369e73a6445e135e233a4d998560fe` 安全快进至最终源提交。完整 tree `d1b8c9723307a1dfcef72adc6bca21b093772303`，server tree `2d7388c06c0ae8fdd19e116d3e221dbda59c2891`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。目标 index 与未暂存的原登记保持，GitHub 远端仍为 `0512e34`。父 [BE-10-02](BACKEND.md#be-10-02) 仍 `running`。
+- 状态及角色。用户精确授权及 Planner `/root/planner` 固定基线核查后 `todo → ready`，实施 `/root/implementer` 独占三条授权路径、隔离 index 和串行 Go 窗口，`ready → running → review`。A01 `/root/auditor` 给出 `CHANGES_REQUIRED`，`review → changes_requested`。`/root/fixer` 仅修该编号并回到 `review`。A02 `/root/auditor` 固定 F01 PASS 后 `review → integrating`，I01 `/root/integrator` 精确独立组合验证并快进后 `integrating → done`。产品路径、工作树 index 及串行 Go 窗口均已释放。
+- 范围。`server/internal/push/job_claim.go` 只在 OPush Alert 限定预留的设备内排序前，排除同 Session、同 Provider 存在更高有效注册版本的旧快照。活跃租约仍跨用途占用同设备，到期后的首轮可派发当前 Alert。原回收、期限、快照及旧结果围栏沿用。真实 SQLite 回归在 `server/internal/push/opushreservestorage/reserve_test.go`，真实 Bot HTTPS 双 Worker 回归在 `server/cmd/relaynest/push_compose_test.go`。保留 Sync、幂等、unknown 重试及完整待办键集断言。
+- 实施新跑。历史 RED `targeted-complete-01.jsonl` 的 SHA256 `abd7bcfa3abd7117a06c628263b76563213ece367f1b63cd56b5574f0e85730d` 已核。现基线真实 HTTPS／SQLite 再次只派发 `[sync]`，退出 1。新增 SQLite 范围用例也取得 RED 后再修复。首次 zsh 包装退出记录失败，原 JSON 保留，Bash 同输入复跑确认。修复后定向 9 顶层／28 身份 PASS，受影响七包 `go test -json -count=1 -p=1 ./cmd/relaynest ./internal/push/...` 及同范围 `-race -timeout=30m` 各 272／1783 PASS。受影响 vet、gofmt、diff、锁版 Web 新构建与输入检查通过。
+- 独审与编号修复。A01 独立复现生产 RED，正常定向在初实现 26／81 PASS。`BE10-OPUSH-ROTATED-CLAIM-A01-01`（P2）发现数字 BLOB 会话期限能通过 SQLite 外层时间比较，初实现提前隐藏旧候选，掩盖既有 Begin 报错。F01 只在新反查补会话类型、正整数代次及期限顺序，并新增真实 SQLite 回归。编号对照在原基线 PASS、初实现 RED、F01 GREEN。F01 新跑仓储全包普通／Race 各 11／37，四包真实组合定向各 27／82，受影响 vet、gofmt、diff PASS。A02 以原字节探针、独立范围及新增 TEXT／反序整数期限探针复验，初实现仍失败，F01 均通过，编号 CLOSED。A02 固定提交原生定向新跑 27／82 PASS；补充探针初稿把 TEXT 的既有 SQL Scan 错误误限为 `ErrJobData`，初稿及日志均保留，原 A01 严格探针未改。
+- I01 新跑。Go 1.27.3／CGO 1、Node 22.23.2／npm 10.9.8。`npm --prefix web ci --no-audit --no-fund`、`npm --prefix web run build` 重建真实 embed，三件文件与实施和历史字节同值，测试前后均校验。`go mod verify`、`go test -json -count=1 -p=1 ./...`、`CGO_ENABLED=1 go test -json -count=1 -p=1 -race -timeout=30m ./...`、`go vet ./...`、`go build ./...` 均 PASS。全服普通及 Race 各 19 测试包、536 顶层／2949 身份，零测试跳过，迁移包无测试。受影响七包在该全量运行各 273／1784。四包定向普通 28／91，真实 HTTPS／SQLite 既有定向子集 6／20，同身份从当次全服 Race 抽取均 PASS。257 条根跟踪输入与受测输入一致，历史测试身份全部保留；首次 Race 汇总修正既有 DELETE 路由随机 UUID 归一化，原 Go 结果未变。gofmt、Git diff 和前后树核对通过。
+- 同值复用限定。F01 与 A01/A02 按相同 Web tree 及三件 SHA256 使用实施真实 embed，I01 独立重建。历史 Compose 独审／集成的四份 `/tmp` 清单本机不可读，保留历史归档引用。I01 命令与结果来自本轮新跑，历史日志仅作身份和输入比对。
+- 证据目录 `/home/lijx/.codex/visualizations/2026/12/08/01a254dd-6b9c-71e3-94c9-ed6c9ce75150/be10-opush-rotated-claim`。其 `recovery.txt` SHA256 `7f0cb597ed874979616adda05f2095e166d49c474535777bb01272fcb118ff12`。各子目录 `SHA256SUMS` 摘要依次为 `implementer` `033f7254c39460e60c7d32717e65687a4dd1ca6a7a451bbb93d87c02454f155d`、`auditor` `5b48fbaeb29aa4aeca1f787b93eb98a3bf2ca6956038ab967f395b182787c243`、`fixer` `b8150f3eb3823fbd041f1f40adf183a479d30de43a0b8ee010120e0d7f5bf293`、`auditor-a02` `5da91d3b6d3642c37401e07f2a0276af788704c271a4c4782944a3efbcb20b95`、`integrator` `d3a669c92145f38c1e9fdc75634cb0afd090599e7e7ad75f998898ac1c7b2187`。
+- NOT_RUN：真实厂商发送、生产保留期及生命周期、部署、浏览器真机、移动端及跨组件、父范围全矩阵。剩余依赖与授权见 [BE-10-02](BACKEND.md#be-10-02)、[BE-07-01](BACKEND.md#be-07-01) 与 [BE-10-03](BACKEND.md#be-10-03)。
+
 <a id="g5-be10-push-compose"></a>
 
 ### BE-10-02-PUSH-COMPOSE Bot HTTPS 到内部双 Worker 的组合验收
@@ -46,7 +60,7 @@
 
 #### 生产缺口、历史与未运行项
 
-- **实际轮换 RED，`BE10-PUSH-COMPOSE-01` OPEN。** 原验证期望刚过旧租约即消费两个新用途，实际只有 `[sync]`。原 `targeted-complete-01.jsonl` SHA256 `abd7bcfa3abd7117a06c628263b76563213ece367f1b63cd56b5574f0e85730d`，A01 和 F01 镜像分别复验自然退出 1。`/root/compose_issue_reviewer` 独立确认限定预留在设备内排序前未筛当前注册版本，旧快照重领后 Begin 拒绝，source/read Drop 的身份守卫保留旧行。最终用例见证两次旧 Alert 重领、旧在途结果隔离及旧提醒到期后新 Alert 恢复。精确待授权方案保留在[父任务](BACKEND.md#be-10-02-push-compose)。冻结 DND 行为由旧用例本轮重跑：Check 拒绝保留原 lease／attempt，解除且租约到期可再派发，共享已读对照到期仍不复活。
+- **实际轮换 RED，`BE10-PUSH-COMPOSE-01` 当时 OPEN。** 此缺陷已由 [注册轮换领取修复](#g5-be10-opush-rotated-claim) 关闭。 原验证期望刚过旧租约即消费两个新用途，实际只有 `[sync]`。原 `targeted-complete-01.jsonl` SHA256 `abd7bcfa3abd7117a06c628263b76563213ece367f1b63cd56b5574f0e85730d`，A01 和 F01 镜像分别复验自然退出 1。`/root/compose_issue_reviewer` 独立确认限定预留在设备内排序前未筛当前注册版本，旧快照重领后 Begin 拒绝，source/read Drop 的身份守卫保留旧行。最终用例见证两次旧 Alert 重领、旧在途结果隔离及旧提醒到期后新 Alert 恢复。当前修复与父任务边界见[父任务](BACKEND.md#be-10-02-push-compose)。冻结 DND 行为由旧用例本轮重跑：Check 拒绝保留原 lease／attempt，解除且租约到期可再派发，共享已读对照到期仍不复活。
 - **历史证据。** [Bot API 归档](#g5-be10-bot-api-alert-create) 的全服普通首轮因 WAL 超时退出 1，同输入复跑 527／2923 PASS，首轮、复跑及 I01 独立结果均保留。历史 BOT-A01 SQLite COMMIT code 787 观察 overlay 经原件核证，Compose 重跑的是原生八故障组。旧 `7ee3d7d` 全服普通／race 各 518／2875 保留在[父复评历史](BACKEND.md#be10-parent-gap-20261120)。
 - **NOT_RUN。** Compose 全服普通及 race、Web 重建、CI、真实厂商平台及发送、真实生产保留期、生产生命周期、部署和父全范围验收均未运行。模拟删源只覆盖 A1／A2 获批窗口。父其他冻结项及真实门槛见[父任务后续范围](BACKEND.md#be-10-02-push-compose)。Metadata 仅做文档、证据哈希与 Git 范围检查。
 
