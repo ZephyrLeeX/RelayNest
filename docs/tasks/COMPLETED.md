@@ -28,6 +28,16 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be10-push-mode-cas"></a>
+
+### BE-10-02-PUSH-MODE-CAS 真实通知设置 PUT 与推送组合
+
+- 终态 `done`（2026-12-08，UTC+8）。用户精确授权 `server/cmd/relaynest/push_compose_test.go` 一条纯测试路径。Planner `/root/planner` 核对已集成通知入口、Bot Alert、双 Worker 及注册轮换依赖。`todo → ready → running` 后 `/root/implementer` 提交 `c91adfb1a95c3406740eb9e6b1905fa615cdcc78` 进入 `review`，`/root/auditor` 独立 A01 PASS 后 `integrating`，`/root/integrator` I01 从 `resume/backend-20261026@38eb688ce4d0aa6dc6ab5d57b40fb027274c1eef` 按精确树快进源提交后 `done`，释放路径、index 及串行 Go。完整 tree `d9df147342c779a5b95176202f3b2e6667b2ab25`，server `ff043bcf0f72daafe812d0088c867bf0c69e2f0a`，Web `a93c7865a737912c8833d05df5ebf407b296c378`。
+- 真实 HTTPS／SQLite 验证过期版本 `409 SETTINGS_CONFLICT` 及恢复路径、`vendor → none` 更新设置 4 和唯一 typed change、真实装配重入 `422 PROVIDER_NOT_READY`。旧结果在租约仍有效时被设置版本围栏拒绝。原租约到期后仅派发新 Sync，核待办完整键集和注册、原快照；旧设置 Alert 仍可短暂重领，未调用 Alert adapter。此观察留作父缺口证据，当前范围保留既有策略。
+- 实施新跑父定向 4／8，固定 Compose 普通／Race 各 5／9，`go test -json -count=1 -p=1 ./cmd/relaynest` 及同包 `-race -timeout=30m` 各 95／502 PASS，零跳过。A01 新跑对应定向、Mode CAS 重复 Race 五次及独立对照均通过。对照验证 Bot 凭据的真实 PUT 拒绝零写、保存当前设置时同类结果在租约内可正常落库。I01 实际新跑 Compose 与真实设置 PUT 普通／Race 各 7／11，vet、gofmt 和 Git diff 通过。全 cmd 普通和 Race 以精确提交、261 件输入及三件真实 embed 同值核验复用实施证据。保留 501 个历史 cmd 身份，归一既有 DELETE 随机 UUID 标签。
+- Go 1.27.3、CGO 1。按相同 Web tree 及三件 SHA256 使用原 I01 锁版新构建的真实 embed。续接纯测试未全服重跑，生产文件同值。真实厂商激活／发送、生产生命周期及父任务剩余范围仍待独立验收。[父任务](BACKEND.md#be-10-02)。
+- 证据目录 `/home/lijx/.codex/visualizations/2026/12/08/01a254dd-6b9c-71e3-94c9-ed6c9ce75150/be10-push-mode-cas`，各子目录 `SHA256SUMS` 摘要为 `implementer` `77bf478cb28fb352bfa79ea728e7c7642d7375f97186ede36a00eb7ef6959ea1`、`auditor` `cb610d46e391d194598533c3c514eb0737c4562bacd5db7301cba494f9f27da7`、`integrator` `8ca35c55a8a106091a37c5d05d0b1185e2234c86e868f7a3545d74853cf31232`。
+
 <a id="g5-be03-rotation-matrix"></a>
 
 ### BE-03-02-ROTATION-MATRIX Bot 凭据轮换基础权限矩阵

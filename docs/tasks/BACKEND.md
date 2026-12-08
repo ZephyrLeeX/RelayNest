@@ -588,9 +588,14 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 | READY | 本次复评范围内，可按现有授权直接开工的有限叶已处理完毕。 |
 | NEEDS_USER | queued／未领取、重试后和 Check 到发送之间的 source/read。建议先精确授权只加组合观察用例，再决定是否仅对同事务正向确认缺源／已读的旧 OPush Alert 增加有界终止。 |
 | NEEDS_USER | DND Check 补偿、其他拒绝补 Drop、mismatch 永久终止及领取后 TOCTOU。建议先保留现行为，再逐原因决定。DND 补偿需批准明确的内部拒绝原因与同修订复核，并决定跨 DND 结束边界是否保留重试。配置轮换可能影响排序，先用测试观察。已发出的请求与跨网络并发窗口归原 PUSH-D2/D3 和 BE-10-03。 |
-| NEEDS_USER | 模式 CAS 真入口与耗尽／期限的本地父组合。建议精确授权 `server/cmd/relaynest/push_compose_test.go` 两个纯测试叶。其一经真实 PUT 验证错版本 CAS、从 vendor 切离、旧结果隔离及 Sync；其二验证耗尽后无额外尝试、期限边界、消息状态/回执/待办键及无跨通道补发。真实装配的 vendor 激活仍受 readiness 和 BE-10-03 约束。 |
+| DONE | [模式 CAS 本地组合](COMPLETED.md#g5-be10-push-mode-cas) 已按精确授权覆盖。真实厂商激活仍依赖 readiness 和 BE-10-03。耗尽／期限组合已获精确授权，执行状态见下一节。 |
 | BLOCKED | 真实保留期与父组合收口依赖 BE-07-01；后者依赖 BE-06-03、BE-05-04，链上 BE-04-02 的 `reply_to` 决策未定。建议保留冻结 OpenAPI 的完整替换语义，另批有限持久化变更；另一选项是明确批准变更契约为现行不可编辑 `reply_to`。 |
 | BLOCKED | BE-10-03-FCM 依赖父 BE-10-02 和安全测试账号／真实环境；OPPO 另依赖 FCM、AND-06／P02-05、G-OPPO。真实厂商发送、凭据和生产生命周期依既有授权门槛。 |
+
+#### 2026-12-08 推送父组合的纯测试接续
+
+- [BE-10-02-PUSH-MODE-CAS](COMPLETED.md#g5-be10-push-mode-cas) 已独审、精确集成并归档。真实设置 PUT 已覆盖错版本、从 vendor 切离、在途结果隔离、Sync 和真实装配拒绝 vendor 重入。
+- **`BE-10-02-PUSH-EXHAUSTION-EXPIRY`，`todo`。** 同一测试文件，由前叶释放路径并精确集成后固定新基线。覆盖真实 Bot HTTPS 到耗尽／期限的现行语义及持久结果，Planner 已确认使用真实 Bot HTTPS 首创以及 SQLite 持久状态，验证第八次失败、期限前和精确期限。
 
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>
