@@ -28,6 +28,16 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be03-rotation-matrix"></a>
+
+### BE-03-02-ROTATION-MATRIX Bot 凭据轮换基础权限矩阵
+
+- 终态 `done`（2026-12-08，UTC+8）。BE-03-02 的基础子项，按已有 P3～P15 本地测试授权，开工依赖 P04-03／04／05／07 皆已集成。`todo → ready → running` 后 `/root/implementer` 提交 `2099129db12d4d2cdbce3b3a32843bdfa4d74b89` 进入 `review`，`/root/auditor` 独立 A01 PASS 后 `integrating`，`/root/integrator` 独立 I01 从 `resume/backend-20261026@93674559ac568173cd4bff1e837325de27c7a0d1` 快进到该源提交后 `done`。受测完整 tree `15ac5e55e8609310fd748e21b5f00d89f90ae32c`，server tree `6b5df9dec222d35fec16cd729fd3cbc5d448e26d`，Web tree `a93c7865a737912c8833d05df5ebf407b296c378`。工作树、index 和串行 Go 锁释放。
+- 仅 `server/internal/bots/lifecycle_test.go` 增加 95 行，生产源码同值。真实 SQLite 写事务的 `AuthorizeTx` 矩阵覆盖 API Token 与 Webhook Key 轮换、四种能力、八项授权操作、同 Bot 与真实跨 Bot，核旧身份撤销、新身份仅保有原授权，以及未轮换凭据权限保持。保留 142 个历史测试身份并新增 83 个。完整下载资源、管理员管理路由、reset／delete HTTP 和真实队列沿 [BE-03-02](BACKEND.md#be-03-02) 原依赖。
+- 实施新跑普通和 Race 各 27 顶层／225 身份，A01 独立新跑父普通 26／142、固定普通 27／225、定向 Race 6／141，均 PASS。I01 使用 Go 1.27.3／CGO 1 新跑 `go test -json -count=1 -p=1 ./internal/bots` 及同包 `-race -timeout=30m`，各 27／225 PASS，零跳过。`go vet ./internal/bots`、gofmt、Git diff 通过，257 条跟踪输入一致。按相同 Web tree 和三件 SHA256 复用 [OPush I01](#g5-be10-opush-rotated-claim) 锁版 Web 新构建产物。此基础测试续接的全服普通和 Race 为 NOT_RUN，前一产品提交的全服证据仍见 OPush 归档。
+- 实施首次依赖枚举缺 dist，核对并引入同值真实 embed 后恢复。字节比对提取脚本和 I01 统计脚本的首次失败原件保留，修正后核对同源输入、原始 Go 日志与结果。GitHub 远端仍在 `0512e34`。
+- 证据目录 `/home/lijx/.codex/visualizations/2026/12/08/01a254dd-6b9c-71e3-94c9-ed6c9ce75150/be03-rotation-matrix`。各子目录 `SHA256SUMS` 摘要为 `implementer` `fb3542b8f3dc9fcc5665d01c20bd21c54589be248d2094094ee97c0b86d9c3d4`、`auditor` `85d63aeb2ad9c9bbd32bdfdbf3d40d59fbe6d76459b230e37ddde92abb543b6e`、`integrator` `b7dfdbbf0057d45b07a7f1ba3b766b4d1fc92cf89e21a69ece2e42cc6e23f4b2`。
+
 <a id="g5-be10-opush-rotated-claim"></a>
 
 ### BE-10-02-OPUSH-ROTATED-CLAIM OPush 注册轮换后的 Alert 领取

@@ -18,6 +18,7 @@ Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件
 
 - A2 的准确产品集成检查点为 `resume/backend-20261026@ee62b405e567b5f86c1e9989641a8837cec1ac44`，server tree `c573d6d822b65991c70edb96e1dec777dfd5aa43`。[A2 完整归档](COMPLETED.md#g5-be10-a2-source-read-termination) 记录三向验证、A01 独审及 I01 集成。[A1](COMPLETED.md#g5-be10-a1-source-read-termination) 及此前有限叶的完整证据见各自归档。
 - 当前产品集成检查点为 `resume/backend-20261026@595fa7fc5b369e73a6445e135e233a4d998560fe`，完整 tree `d1b8c9723307a1dfcef72adc6bca21b093772303`，server tree `2d7388c06c0ae8fdd19e116d3e221dbda59c2891`，web tree `a93c7865a737912c8833d05df5ebf407b296c378`。全服普通及 Race 各 536 顶层／2949 身份 PASS。注册轮换修复及新验收见 [BE-10-02-OPUSH-ROTATED-CLAIM](COMPLETED.md#g5-be10-opush-rotated-claim)。此前真实 Bot HTTPS 至双 Worker 组合和首次创建验收见 [PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose) 与 [BOT-API-ALERT-CREATE](COMPLETED.md#g5-be10-bot-api-alert-create)。父 BE-10-02 仍 `running`。
+- 后续 `2099129db12d4d2cdbce3b3a32843bdfa4d74b89` 仅新增 [Bot 基础权限回归](COMPLETED.md#g5-be03-rotation-matrix)。生产源码及 Web 同值，Bot 包普通与 Race 各 27 顶层／225 身份 PASS。
 - queued／未领取窗口、全生命周期 source/read／DND、TOCTOU、父组合及 Android global 尚未收口。Webhook 首次接线、Provider 凭据／真实发送、生产生命周期、CAS reply_to／original_reply 决策及发布仍沿各自条目的冻结或待决定状态。0015 已永久占用，仓库当前 SQL 为 0001～0015，0016 未分配。
 - 固定 `7ee3d7d26ab69f3ef50f8da2a3be17b14ff6a493` 的全 server 普通及 race 各 518 顶层／2875 身份 PASS，限原受测产品。A1 与 A2 的全 server 普通及 race 均 NOT_RUN；部分矩阵、真实 embed 和证据复用的范围见各自归档。下述 Arch 冒烟检查的范围为恢复环境。
 
@@ -168,11 +169,11 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-03-02 身份权限矩阵回归
 
+- 基础子项 [BE-03-02-ROTATION-MATRIX](COMPLETED.md#g5-be03-rotation-matrix) 已独审和集成，覆盖真实 SQLite 事务中 API／Webhook 凭据的轮换权限。完整 HTTP 和队列验收仍依赖 BE-03-01／03。
+
 - 完成追加依赖（不改变上述开工依赖）：[BE-03-01](BACKEND.md#be-03-01)、[BE-03-03](BACKEND.md#be-03-03)；基础准备可先进行，真实全范围收口必须满足。
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P04-08`；类型：有限 leaf；状态：未开始。
+- 旧ID：`P04-08`。类型为有限 leaf。状态 `blocked`，基础子项已完成，真实 reset／delete HTTP 与队列组合仍待 BE-03-01／03。
 - 依赖：[已完成基线 P04-03](COMPLETED.md#g1)、[已完成基线 P04-04](COMPLETED.md#g1)、[已完成基线 P04-05](COMPLETED.md#g1)、[已完成基线 P04-07](COMPLETED.md#g1)。
 - 允许范围：`server/internal/auth/*test*`、`server/internal/bots/*test*`、`server/internal/devices/*test*`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -575,6 +576,21 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 - [BE-10-02-PUSH-COMPOSE](COMPLETED.md#g5-be10-push-compose) 记录真实 Bot HTTPS、SQLite、内部 Scheduler 双 Worker 与 fake adapter 的有限验收。上方复评保留当时视角，父 BE-10-02 仍 `running`。排队／未领取窗口、DND 补偿、其他拒绝补 Drop、mismatch 永久终止、TOCTOU、模式 CAS 真入口全链、耗尽及期限的父矩阵和跨组件收口，仍沿原门槛。真实保留期依赖 [BE-07-01](#be-07-01)，真实发送及生产生命周期归 [BE-10-03](#be-10-03)，Android 真机／AC-08／AC-09／global 沿原验收。
 - `BE10-PUSH-COMPOSE-01` 已关闭，见 [BE-10-02-OPUSH-ROTATED-CLAIM 的独审、集成与全服证据](COMPLETED.md#g5-be10-opush-rotated-claim)。DND Check 拒绝保留租约且可在解除后到期再派发，继续沿用既有行为。
+
+#### 2026-12-08 轮换修复后的父范围复评
+
+独立 Planner `/root/planner` 只读复核 `93674559ac568173cd4bff1e837325de27c7a0d1`。父任务仍 `running`。
+
+| 状态 | 范围、依赖与下一步 |
+| --- | --- |
+| DONE | [A1](COMPLETED.md#g5-be10-a1-source-read-termination)／[A2](COMPLETED.md#g5-be10-a2-source-read-termination) 的两个活跃租约 source/read 窗口、[真实 HTTPS 双 Worker 组合](COMPLETED.md#g5-be10-push-compose) 和 [注册轮换领取](COMPLETED.md#g5-be10-opush-rotated-claim) 已准确集成。 |
+| DONE | [BE-03-02 基础身份权限回归](COMPLETED.md#g5-be03-rotation-matrix) 独立于推送依赖，已按现有授权自动接续并准确集成。 |
+| READY | 本次复评范围内，可按现有授权直接开工的有限叶已处理完毕。 |
+| NEEDS_USER | queued／未领取、重试后和 Check 到发送之间的 source/read。建议先精确授权只加组合观察用例，再决定是否仅对同事务正向确认缺源／已读的旧 OPush Alert 增加有界终止。 |
+| NEEDS_USER | DND Check 补偿、其他拒绝补 Drop、mismatch 永久终止及领取后 TOCTOU。建议先保留现行为，再逐原因决定。DND 补偿需批准明确的内部拒绝原因与同修订复核，并决定跨 DND 结束边界是否保留重试。配置轮换可能影响排序，先用测试观察。已发出的请求与跨网络并发窗口归原 PUSH-D2/D3 和 BE-10-03。 |
+| NEEDS_USER | 模式 CAS 真入口与耗尽／期限的本地父组合。建议精确授权 `server/cmd/relaynest/push_compose_test.go` 两个纯测试叶。其一经真实 PUT 验证错版本 CAS、从 vendor 切离、旧结果隔离及 Sync；其二验证耗尽后无额外尝试、期限边界、消息状态/回执/待办键及无跨通道补发。真实装配的 vendor 激活仍受 readiness 和 BE-10-03 约束。 |
+| BLOCKED | 真实保留期与父组合收口依赖 BE-07-01；后者依赖 BE-06-03、BE-05-04，链上 BE-04-02 的 `reply_to` 决策未定。建议保留冻结 OpenAPI 的完整替换语义，另批有限持久化变更；另一选项是明确批准变更契约为现行不可编辑 `reply_to`。 |
+| BLOCKED | BE-10-03-FCM 依赖父 BE-10-02 和安全测试账号／真实环境；OPPO 另依赖 FCM、AND-06／P02-05、G-OPPO。真实厂商发送、凭据和生产生命周期依既有授权门槛。 |
 
 <a id="be10-blockers-20261116"></a>
 <a id="be10-decisions-20261118"></a>
