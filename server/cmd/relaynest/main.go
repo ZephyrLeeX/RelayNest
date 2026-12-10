@@ -112,7 +112,15 @@ func runServer(ctx context.Context, args []string) (result error) {
 		return errors.New("listen_failed")
 	}
 	defer ln.Close()
-	if err := serve(ctx, ln, health.New(nil), authentication); err != nil {
+	// Store.Read 复核数据库文件锚和实例身份，附件检查也使用已打开的卷。
+	// 这些只读探测在处理就绪请求时运行，不参与启动和消息处理。
+	readiness := health.New(func(ctx context.Context) error {
+		if err := store.Read(ctx, func(*sql.Tx) error { return nil }); err != nil {
+			return err
+		}
+		return files.CheckVolume(ctx)
+	})
+	if err := serve(ctx, ln, readiness, authentication); err != nil {
 		return errors.New("http_failed")
 	}
 	return nil

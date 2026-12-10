@@ -207,8 +207,15 @@ func testMainAuthentication(t *testing.T, trusted bool) {
 			t.Fatalf("获取会话: %d", got.StatusCode)
 		}
 	}
+	volume := path + ".attachments"
+	if err := os.Rename(volume, volume+".unavailable"); err != nil {
+		t.Fatal(err)
+	}
 	if got := request("GET", "/health/ready", "", false, nil); got.StatusCode != 503 {
-		t.Fatalf("提前 ready: %d", got.StatusCode)
+		t.Fatalf("附件卷失联仍 ready: %d", got.StatusCode)
+	}
+	if err := os.Rename(volume+".unavailable", volume); err != nil {
+		t.Fatal(err)
 	}
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)

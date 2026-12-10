@@ -55,6 +55,27 @@ func OpenFiles(path string) (*Files, error) {
 	return &Files{root}, nil
 }
 func (f *Files) Close() error { return f.root.Close() }
+
+// CheckVolume 只读检查已打开目录与当前配置路径是否仍指向同一附件卷。
+// 移走后留下旧句柄，或在同路径换入新目录，都不能代表当前配置可用。
+func (f *Files) CheckVolume(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	opened, err := f.root.Stat(".")
+	if err != nil {
+		return err
+	}
+	current, err := os.Lstat(f.root.Name())
+	if err != nil {
+		return err
+	}
+	if !current.IsDir() || !os.SameFile(opened, current) {
+		return ErrInvalid
+	}
+	return ctx.Err()
+}
+
 func validFile(key string) bool {
 	if len(key) != 42 && len(key) != 41 {
 		return false

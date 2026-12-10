@@ -114,3 +114,54 @@ func TestAncestorSymlinkRejectedBeforeCreatingVolume(t *testing.T) {
 		t.Fatal("created directory through symlink", e)
 	}
 }
+
+func TestFilesCheckVolumeUsesOpenedDirectory(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "attachments")
+	files, err := OpenFiles(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = files.Close() })
+	if err := files.CheckVolume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("探针改动了目录: %v %v", entries, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := files.CheckVolume(cancelled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("取消后的检查: %v", err)
+	}
+
+	relocated := path + "-moved"
+	if err := os.Rename(path, relocated); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.CheckVolume(ctx); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("卷位置缺失仍可用: %v", err)
+	}
+	if err := os.Symlink(relocated, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.CheckVolume(ctx); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("配置路径成为符号链接后仍可用: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(relocated, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.CheckVolume(ctx); err != nil {
+		t.Fatalf("恢复原卷后检查失败: %v", err)
+	}
+	if err := files.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.CheckVolume(ctx); err == nil {
+		t.Fatal("已关闭的卷仍可用")
+	}
+}
