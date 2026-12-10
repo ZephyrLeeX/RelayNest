@@ -253,6 +253,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 - 状态 `running`（2026-12-10，`todo → ready → running`）。Planner `/root/planner`，独立契约复核与实施 `/root/contract`，基线 `acd18687ec7c760da5e155d69ff2fe79d4e75a74`，隔离树 `codex/backend-be04-current-reply`。已核实最新迁移为 0015，本叶独占 0016、消息编辑及历史投影路径和受迁移计数影响的测试。
 - 依赖已归档的 CAS 文本／按钮仓储和共享已读／历史组合。交付当前回复关系替换／清除、真实 SQLite CAS 与回滚、历史 HTTPS 读取投影，保留原始快照及既有编辑调用语义。正式 PATCH、编辑幂等与附件组合继续由父项跟踪。
+- 2026-12-10 `running → review`，实现 `df946681633096593db758a7608f4e95db2d80af`。实施全服普通、受影响六包与真实 cmd 组合 Race 均通过，工作树与 Go 窗口已释放。固定 SHA 独审 A01 为 `/root/push_plan`，尚待结论。
 
 - Planner 复评确认，正式 PATCH 所需的当前应用消息附件关系可使用既有 0012 与附件 `ReadyTx`，只在编辑事务替换当前关系。先集成当前回复仓储，再实现附件替换与编辑幂等，随后接真实 PATCH。应用消息目前没有需保护的 `message.created` 投递。回调及投递附件保护由 BE-04-05 和 BE-05-02 继续验收，避免让完整附件父任务成为正式 PATCH 的前置条件。
 
@@ -466,6 +467,11 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-08-01 配置资源控制和系统健康投影
 
+#### BE-08-01-READY-PROBE 生产就绪探针接线
+
+- 状态 `running`（2026-12-10，`todo → ready → running`）。Planner 与实施 `/root/planner`，固定基线 `a0e28d8398d135d419c3e66b59675e902ec202bf`。锁定 `server/cmd/relaynest/{main.go,main_test.go,health_readiness_test.go}`、`server/internal/attachments/{files.go,files_test.go}`。不占迁移、路由或 Sync 文件。
+- 已有 HTTPS 健康端点、真实 Store 与附件根可复用。接通 SQLite 实例及附件卷探针，验证各自故障／恢复和原有响应边界。管理员诊断、容量阈值、写压力和其他资源控制由父项继续验收。
+
 - 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
 
 - 旧ID：`P06-08`；类型：有限 leaf；状态：未开始。
@@ -571,6 +577,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 - 状态 `running`（2026-12-10，`todo → ready → running`），Planner 与实施 `/root/push_plan`，基线 `acd18687ec7c760da5e155d69ff2fe79d4e75a74`，隔离工作树 `codex/backend-be10-source-read-lifecycle` 已挂接。排他路径 `server/cmd/relaynest/push_source_read_lifecycle_test.go`。
 - 依赖已归档的源检查 A1/A2、Bot 首创及 HTTPS Push Compose、模式 CAS、耗尽与期限。补证排队、退避、Check 通过后的分阶段观察、fake adapter 在途、返回后和持久化后，并复核双 Store 与迟到结果。不修改生产判定。独审和集成待实施证据。
+- 2026-12-10 `running → review`，实现 `7b6e1cbacb89bde743e7c47a08ba027a0741134a`。独立 A01 `/root/planner` 固定源码审查 PASS，无发现。固定定向 Race 11／71 完成，完整 cmd 测试和准确组合 I01 仍待验证。
 
 - 证据与交接：总调度采纳有限拆分，首叶 [PENDING-READ](COMPLETED.md#g5-be10-pending-read) 已done；[JOB-STORAGE](COMPLETED.md#g5-be10-job-storage) 兼容模型／内部预留亦已done、0011永久占用；[SYNC-CREATE-HTTP](COMPLETED.md#g5-be10-sync-create-http)真实生产者亦已done；[SYNC-LEASE-CHECK](#be-10-02-sync-lease-check)可信Tx只读复核已done；[SYNC-ATTEMPT-RESULT](#be-10-02-sync-attempt-result)有限内部尝试／结果叶已done；[SYNC-POSTCOMMIT-ATTEMPT-CHECK](#be-10-02-sync-postcommit-attempt-check)只读叶done；[SYNC-SCOPED-RESERVE](#be-10-02-sync-scoped-reserve)限定预留叶done；[SYNC-WORKER-CORE](#be-10-02-sync-worker-core)有限假adapter叶done；[ALERT-POLICY-READ](#be-10-02-alert-policy-read)只读策略叶done；[ALERT-POLICY-REASON](#be-10-02-alert-policy-reason)typed前置叶done；[ALERT-LEASE-CHECK](#be-10-02-alert-lease-check)只读租约叶done；[ALERT-DND-DROP-STORAGE](#be-10-02-alert-dnd-drop-storage)有限终止叶done、0014永久占用；[SYNC-ENQUEUE-WATERMARK-MERGE](#be-10-02-sync-enqueue-watermark-merge)有限归并叶done；[ALERT-ORIGIN-ENQUEUE-TX](COMPLETED.md#g5-be10-alert-origin-enqueue-tx)原始资格有限叶已done；[ALERT-OPUSH-SCOPED-RESERVE](COMPLETED.md#g5-be10-alert-opush-scoped-reserve)限定预留叶亦已done；[ALERT-OPUSH-ATTEMPT-STORAGE](COMPLETED.md#g5-be10-alert-opush-attempt-storage)内部持久尝试／结果叶亦已done；[ALERT-OPUSH-WORKER-CORE](COMPLETED.md#g5-be10-alert-opush-worker-core)有限fake-only叶亦已done；[ALERT-SOURCE-READ-PROJECTION](COMPLETED.md#g5-be10-alert-source-read-projection)私有只读原因投影叶已done；[ALERT-SOURCE-READ-DROP-STORAGE](COMPLETED.md#g5-be10-alert-source-read-drop-storage)独立持久终止仓储叶已done；[PUSH-SCHEDULER-CORE](COMPLETED.md#g5-be10-push-scheduler-core)内部串行周期叶已done；[A1](COMPLETED.md#g5-be10-a1-source-read-termination)和[A2](COMPLETED.md#g5-be10-a2-source-read-termination)见各自归档，其他窗口／生产生命周期接线仍未完成，0015永久占用、0016未分配，产品／Go锁释放；完整调度／发送等父范围仍未完成。父原完整范围、依赖和验收保留。首叶已完成源检查／不同独审及准确新组合I01，不将父包或未来发送能力标完成。
 
