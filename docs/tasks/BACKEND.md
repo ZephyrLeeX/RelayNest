@@ -1,5 +1,10 @@
 # Go 后端剩余任务
 
+## 2026-12-10 后端续接
+
+- 恢复基线 `resume/backend-20261026@acd18687ec7c760da5e155d69ff2fe79d4e75a74`。四组归档成果的九个提交已正常快进至 `origin/resume/backend-20261026`，并以 `git ls-remote` 核实远端完整 SHA 与恢复基线相同。恢复时根及 11 个已登记的历史 worktree 均干净。本地远端跟踪引用仍为 `0512e34`，因为推送进程无 `.git` 写权。
+- 共享 Go 窗口采用本轮证据目录 `backend-evidence/go.advisory-lock`；根 index 和迁移编号按任务独占。历史全量结果仅按适用输入复用。
+
 ## 当前权威恢复入口：Debian → Arch Linux（2026-11-18）
 
 Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件条目与 [COMPLETED](COMPLETED.md) 唯一维护。2026-10-26／27 环境记录及其中恢复命令保留为历史。
@@ -227,7 +232,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-04-02 应用消息 CAS 编辑
 
-- 证据与交接：父[BE-04-01既定后端组合](COMPLETED.md#g5-be04-compose)已done，仅满足该依赖，本CAS仍todo／未ready。完整替换reply_to合同与original_reply SQL immutable语义差异已独立核实，仍待用户决定；本轮不修改冻结接口／SQL、不据父完成自动开工。尚无本步骤新增实施／独审／集成证据，派发前仍须固定实际owner／基线／路径锁。 [CAS-TEXT-BUTTONS-STORAGE](#be-04-02-cas-text-buttons-storage)可信Tx内部文本／按钮CAS已独审／精确集成done，完整HTTP与reply语义不由此放行。
+- 2026-12-10 用户确认沿用冻结 OpenAPI 的 `reply_to` 完整替换语义，当前回复关系可清除和替换，保持原始回复快照不可变。完整 HTTP 还需结合编辑幂等、附件替换与权限规则验收。先规划当前回复关系仓储子项，原下方待决描述属于历史检查点。
+
+- 证据与交接：[BE-04-01 既定后端组合](COMPLETED.md#g5-be04-compose)及 [CAS-TEXT-BUTTONS-STORAGE](#be-04-02-cas-text-buttons-storage) 已归档。完整 HTTP 还需编辑幂等和附件关联组合，当前回复仓储见下方子项。
 
 - 旧ID：`P05-04`；类型：有限 leaf；状态：`todo`（父依赖已满足，完整编辑HTTP语义未闭环，非ready）。
 - 依赖：[已完成BE-04-01既定后端父组合](COMPLETED.md#g5-be04-compose)。
@@ -241,6 +248,13 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 <a id="be-04-02-cas-text-buttons-storage"></a>
 
 已完成有限子叶：[可信Tx文本／按钮CAS完整source／两轮编号修复／最终A03及准确I01证据](COMPLETED.md#g5-be04-cas-text-buttons-storage)。只保留稳定链接，不代完整BE-04-02公开HTTP、reply语义或附件／callback范围。
+
+#### BE-04-02-CURRENT-REPLY-STORAGE 当前回复关系与消息 CAS
+
+- 状态 `running`（2026-12-10，`todo → ready → running`）。Planner `/root/planner`，独立契约复核与实施 `/root/contract`，基线 `acd18687ec7c760da5e155d69ff2fe79d4e75a74`，隔离树 `codex/backend-be04-current-reply`。已核实最新迁移为 0015，本叶独占 0016、消息编辑及历史投影路径和受迁移计数影响的测试。
+- 依赖已归档的 CAS 文本／按钮仓储和共享已读／历史组合。交付当前回复关系替换／清除、真实 SQLite CAS 与回滚、历史 HTTPS 读取投影，保留原始快照及既有编辑调用语义。正式 PATCH、编辑幂等与附件组合继续由父项跟踪。
+
+- Planner 复评确认，正式 PATCH 所需的当前应用消息附件关系可使用既有 0012 与附件 `ReadyTx`，只在编辑事务替换当前关系。先集成当前回复仓储，再实现附件替换与编辑幂等，随后接真实 PATCH。应用消息目前没有需保护的 `message.created` 投递。回调及投递附件保护由 BE-04-05 和 BE-05-02 继续验收，避免让完整附件父任务成为正式 PATCH 的前置条件。
 
 <a id="be-04-03"></a>
 
@@ -482,6 +496,12 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-09-01 Hub 增量同步服务端
 
+#### BE-09-01-CHANGE-WINDOW 同一 SQLite 读快照内的变更窗口
+
+- 状态 `running`（2026-12-10，`todo → ready → running`）。Planner 与实施 `/root/planner`；固定基线 `acd18687ec7c760da5e155d69ff2fe79d4e75a74`，隔离树 `codex/backend-be09-change-window`。锁定 `server/internal/sync/change_window.go` 和 `server/internal/sync/change_window_test.go`，无需迁移或公共路由。
+- 依赖已集成的 `changes` 生产记录、epoch、floor 和共享已读事务。交付可信读事务内有界变更窗口、固定 H、续页、失效和其他设备通知设置过滤。签名游标、实体与墓碑投影、实际清理及 HTTP 仍由父任务负责。
+- 2026-12-10 `running → review`，实现 `b3c2b3c14b6482b8973de2b6de7e346da933bd9b`，工作树与 Go 窗口已释放。实施定向 5／10，通过 sync、changes、storage 三包普通及 CGO Race 各 54／132。首次依赖初始化失败原件保留，锁版依赖缓存复跑通过。独审及集成待执行。
+
 - 完成追加依赖（不改变上述开工依赖）：[已完成 BE-01 现有后端父范围](COMPLETED.md#g5-be01)；基础准备可先进行，真实全范围收口必须满足。
 
 - 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
@@ -546,6 +566,11 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 <a id="be-10-02"></a>
 
 ### BE-10-02 Hub 推送待办合并与调度
+
+#### BE-10-02-PUSH-SOURCE-READ-LIFECYCLE 真实 HTTP 与 SQLite 源消息及已读窗口观察
+
+- 状态 `running`（2026-12-10，`todo → ready → running`），Planner 与实施 `/root/push_plan`，基线 `acd18687ec7c760da5e155d69ff2fe79d4e75a74`，隔离工作树 `codex/backend-be10-source-read-lifecycle` 已挂接。排他路径 `server/cmd/relaynest/push_source_read_lifecycle_test.go`。
+- 依赖已归档的源检查 A1/A2、Bot 首创及 HTTPS Push Compose、模式 CAS、耗尽与期限。补证排队、退避、Check 通过后的分阶段观察、fake adapter 在途、返回后和持久化后，并复核双 Store 与迟到结果。不修改生产判定。独审和集成待实施证据。
 
 - 证据与交接：总调度采纳有限拆分，首叶 [PENDING-READ](COMPLETED.md#g5-be10-pending-read) 已done；[JOB-STORAGE](COMPLETED.md#g5-be10-job-storage) 兼容模型／内部预留亦已done、0011永久占用；[SYNC-CREATE-HTTP](COMPLETED.md#g5-be10-sync-create-http)真实生产者亦已done；[SYNC-LEASE-CHECK](#be-10-02-sync-lease-check)可信Tx只读复核已done；[SYNC-ATTEMPT-RESULT](#be-10-02-sync-attempt-result)有限内部尝试／结果叶已done；[SYNC-POSTCOMMIT-ATTEMPT-CHECK](#be-10-02-sync-postcommit-attempt-check)只读叶done；[SYNC-SCOPED-RESERVE](#be-10-02-sync-scoped-reserve)限定预留叶done；[SYNC-WORKER-CORE](#be-10-02-sync-worker-core)有限假adapter叶done；[ALERT-POLICY-READ](#be-10-02-alert-policy-read)只读策略叶done；[ALERT-POLICY-REASON](#be-10-02-alert-policy-reason)typed前置叶done；[ALERT-LEASE-CHECK](#be-10-02-alert-lease-check)只读租约叶done；[ALERT-DND-DROP-STORAGE](#be-10-02-alert-dnd-drop-storage)有限终止叶done、0014永久占用；[SYNC-ENQUEUE-WATERMARK-MERGE](#be-10-02-sync-enqueue-watermark-merge)有限归并叶done；[ALERT-ORIGIN-ENQUEUE-TX](COMPLETED.md#g5-be10-alert-origin-enqueue-tx)原始资格有限叶已done；[ALERT-OPUSH-SCOPED-RESERVE](COMPLETED.md#g5-be10-alert-opush-scoped-reserve)限定预留叶亦已done；[ALERT-OPUSH-ATTEMPT-STORAGE](COMPLETED.md#g5-be10-alert-opush-attempt-storage)内部持久尝试／结果叶亦已done；[ALERT-OPUSH-WORKER-CORE](COMPLETED.md#g5-be10-alert-opush-worker-core)有限fake-only叶亦已done；[ALERT-SOURCE-READ-PROJECTION](COMPLETED.md#g5-be10-alert-source-read-projection)私有只读原因投影叶已done；[ALERT-SOURCE-READ-DROP-STORAGE](COMPLETED.md#g5-be10-alert-source-read-drop-storage)独立持久终止仓储叶已done；[PUSH-SCHEDULER-CORE](COMPLETED.md#g5-be10-push-scheduler-core)内部串行周期叶已done；[A1](COMPLETED.md#g5-be10-a1-source-read-termination)和[A2](COMPLETED.md#g5-be10-a2-source-read-termination)见各自归档，其他窗口／生产生命周期接线仍未完成，0015永久占用、0016未分配，产品／Go锁释放；完整调度／发送等父范围仍未完成。父原完整范围、依赖和验收保留。首叶已完成源检查／不同独审及准确新组合I01，不将父包或未来发送能力标完成。
 
