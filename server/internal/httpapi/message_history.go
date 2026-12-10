@@ -169,7 +169,8 @@ func historyQuery(raw, bot string) (messages.HistoryQuery, error) {
 func projectHistoryMessage(m messages.Message) (messageResponse, error) {
 	// 仅投影原授权事务加载的当前关系；独立上传不自动成为消息附件。
 	// 按钮来自已有持久快照，解析失败必须令整页失败，不能默默抹为空数组。
-	if !botID(m.ID) || !botID(m.BotID) || m.BotSeq < 1 || m.Revision < 1 || (m.Sender != messages.Application && m.Sender != messages.Administrator) || (m.Format != "plain" && m.Format != "markdown") || !utf8.ValidString(m.Text) || len(m.Text) > 65536 || !utf8.Valid(m.ButtonsJSON) || (m.OriginalReplyToMessageID != nil && !botID(*m.OriginalReplyToMessageID)) {
+	reply := m.CurrentReplyToMessageID()
+	if !botID(m.ID) || !botID(m.BotID) || m.BotSeq < 1 || m.Revision < 1 || (m.Sender != messages.Application && m.Sender != messages.Administrator) || (m.Format != "plain" && m.Format != "markdown") || !utf8.ValidString(m.Text) || len(m.Text) > 65536 || !utf8.Valid(m.ButtonsJSON) || (m.OriginalReplyToMessageID != nil && !botID(*m.OriginalReplyToMessageID)) || (reply != nil && !botID(*reply)) {
 		return messageResponse{}, errors.New("invalid history message")
 	}
 	var buttons [][]messages.Button
@@ -199,7 +200,7 @@ func projectHistoryMessage(m messages.Message) (messageResponse, error) {
 	out := messageResponse{
 		ID: m.ID, BotID: m.BotID, BotSeq: strconv.FormatInt(m.BotSeq, 10), Revision: m.Revision,
 		Sender: m.Sender, Format: m.Format, Text: m.Text, Attachments: attachments,
-		Reply: m.OriginalReplyToMessageID, Buttons: buttons, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
+		Reply: reply, Buttons: buttons, CreatedAt: m.CreatedAt.UTC(), UpdatedAt: m.UpdatedAt.UTC(),
 	}
 	// 偏移时间虽可解析，转为 UTC 后仍可能越过 JSON 时间的年份边界。
 	// 必须在授权事务内校验候选投影，失败时整页／详情与会话续期一并回滚。

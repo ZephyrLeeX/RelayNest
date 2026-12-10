@@ -54,7 +54,7 @@ func (r *Repository) ListHistoryTx(ctx context.Context, tx *sql.Tx, botID string
 		page.Items = items[:query.Limit:query.Limit]
 	}
 	for i := range page.Items {
-		if err := historyAttachmentRefsTx(ctx, tx, &page.Items[i]); err != nil {
+		if err := historyRelationsTx(ctx, tx, &page.Items[i]); err != nil {
 			return HistoryPage{}, err
 		}
 	}
@@ -76,7 +76,7 @@ func (r *Repository) GetHistoryMessageTx(ctx context.Context, tx *sql.Tx, botID,
 	if err != nil {
 		return Message{}, err
 	}
-	if err := historyAttachmentRefsTx(ctx, tx, &message); err != nil {
+	if err := historyRelationsTx(ctx, tx, &message); err != nil {
 		return Message{}, err
 	}
 	return message, nil
@@ -96,6 +96,18 @@ func (r *Repository) GetHistoryMessageByIDTx(ctx context.Context, tx *sql.Tx, me
 		return Message{}, err
 	}
 	return r.GetHistoryMessageTx(ctx, tx, botID, messageID)
+}
+
+func historyRelationsTx(ctx context.Context, tx *sql.Tx, m *Message) error {
+	reply, err := readCurrentReplyTx(ctx, tx, m.BotID, m.ID)
+	if err != nil {
+		return err
+	}
+	if reply.present && m.Sender != Application {
+		return ErrInvalid
+	}
+	m.applyCurrentReply(reply)
+	return historyAttachmentRefsTx(ctx, tx, m)
 }
 
 func historyBotTx(ctx context.Context, tx *sql.Tx, botID string) error {

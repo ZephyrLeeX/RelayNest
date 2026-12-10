@@ -524,3 +524,66 @@ func TestMessageReferencesProductionConcurrentKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrentReplyAssembledHistory(t *testing.T) {
+	f := botHTTP(t, nil)
+	c := clientMessageBot(t, f)
+	original := referenceSource(t, f, c)
+	target := historyCreate(t, f, c.Bot.ID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "回复目标", nil)
+	body := referenceBody(original)
+	status, receipt, h := referenceRequest(f, c, false, referenceKey, body)
+	assertBotResponse(t, status, 201, receipt, h)
+	m := referenceMessage(t, receipt, false)
+	detailPath := "/api/v1/client/messages/" + m.ID
+	listPath := "/api/v1/client/bots/" + c.Bot.ID + "/messages"
+	before := assertHistoryMessage(t, historyGet(t, f, detailPath))
+	ctx := context.Background()
+	identity, err := bots.New(f.store).Authenticate(ctx, c.Bot.ID, bots.APIToken, c.APIToken.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := messages.New(f.store)
+	edit := func(expected int64, reply *string) {
+		t.Helper()
+		err := f.store.Write(ctx, func(tx *sql.Tx) error {
+			_, err := repo.EditApplicationCurrentReplyTx(ctx, tx, identity, messages.EditCurrentReplyInput{
+				EditTextButtonsInput: messages.EditTextButtonsInput{
+					BotID: c.Bot.ID, MessageID: m.ID, ExpectedRevision: expected, Format: "plain", Text: "编辑后的正文",
+				},
+				ReplyToMessageID: reply,
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertReply := func(want *string, revision int64) {
+		t.Helper()
+		detail := assertHistoryMessage(t, historyGet(t, f, detailPath))
+		if !reflect.DeepEqual(detail.Reply, want) || detail.Revision != revision || detail.BotSeq != before.BotSeq ||
+			detail.CreatedAt != before.CreatedAt || detail.Text != "编辑后的正文" {
+			t.Fatalf("详情快照错误: %+v", detail)
+		}
+		page := historyReadPage(t, f, listPath)
+		for _, m := range page.Items {
+			if m.ID == detail.ID && reflect.DeepEqual(m, detail) {
+				return
+			}
+		}
+		t.Fatal("历史列表与详情不一致")
+	}
+
+	edit(1, &target.ID)
+	assertReply(&target.ID, 2)
+	f.sql(`DELETE FROM messages WHERE id=?`, target.ID)
+	assertReply(&target.ID, 2)
+	edit(2, nil)
+	assertReply(nil, 3)
+
+	status, raw, h := referenceRequest(f, c, false, referenceKey, body)
+	assertBotResponse(t, status, 201, raw, h)
+	if raw != receipt {
+		t.Fatal("编辑改变了创建回执")
+	}
+}

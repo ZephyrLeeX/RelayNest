@@ -16,6 +16,15 @@ import (
 // EditApplicationTx消费调用方已持有的短写事务，不开/提交事务，不触发创建回调、
 // delivery或push。返回成功仍未提交；事务拥有者必须传播错误并在COMMIT后发布。
 func (r *Repository) EditApplicationTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditTextButtonsInput) (Edited, error) {
+	return r.editApplicationTx(ctx, tx, identity, in, nil)
+}
+
+// EditApplicationCurrentReplyTx 使用同一可信事务，保留创建引用与附件关系。
+func (r *Repository) EditApplicationCurrentReplyTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditCurrentReplyInput) (Edited, error) {
+	return r.editApplicationTx(ctx, tx, identity, in.EditTextButtonsInput, &in)
+}
+
+func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditTextButtonsInput, replacement *EditCurrentReplyInput) (Edited, error) {
 	if r == nil || tx == nil || r.now == nil {
 		return Edited{}, ErrInvalid
 	}
@@ -26,6 +35,9 @@ func (r *Repository) EditApplicationTx(ctx context.Context, tx *sql.Tx, identity
 	buttons, err := validateEditTextButtons(in)
 	if err != nil {
 		return Edited{}, err
+	}
+	if replacement != nil && replacement.ReplyToMessageID != nil && !idempotency.ValidKey(*replacement.ReplyToMessageID) {
+		return Edited{}, ErrInvalid
 	}
 	// TECH §2.3要求callback仅属于具备接收能力的Bot；复用既有能力检查，
 	// 不执行claim、不生成delivery。URL-only按钮不要求receive。
@@ -69,6 +81,17 @@ func (r *Repository) EditApplicationTx(ctx context.Context, tx *sql.Tx, identity
 	if m.Revision == math.MaxInt64 {
 		return Edited{}, ErrRevisionExhausted
 	}
+	if replacement != nil {
+		expected.reply = currentReply{present: true}
+		if replacement.ReplyToMessageID != nil {
+			replyID := strings.ToLower(*replacement.ReplyToMessageID)
+			if err := r.ValidateReplyTx(ctx, tx, in.BotID, replyID); err != nil {
+				return Edited{}, err
+			}
+			expected.reply.display = sql.NullString{String: replyID, Valid: true}
+			expected.reply.live = expected.reply.display
+		}
+	}
 	now := r.now().UTC()
 	if now.IsZero() || now.Year() < 1 || now.Year() > 9999 {
 		return Edited{}, ErrInvalid
@@ -78,6 +101,14 @@ func (r *Repository) EditApplicationTx(ctx context.Context, tx *sql.Tx, identity
         WHERE id=? AND bot_id=? AND sender='application' AND revision=?`,
 		in.Format, in.Text, string(buttons), m.Revision+1, now.Format(time.RFC3339Nano), id, in.BotID, m.Revision)); err != nil {
 		return Edited{}, err
+	}
+	if replacement != nil {
+		if err := requireOne(tx.ExecContext(ctx, `INSERT INTO message_reply_overrides(message_id,display_reply_id,live_reply_id)
+			VALUES (?,?,?) ON CONFLICT(message_id) DO UPDATE SET
+			display_reply_id=excluded.display_reply_id,live_reply_id=excluded.live_reply_id`,
+			id, expected.reply.display, expected.reply.live)); err != nil {
+			return Edited{}, err
+		}
 	}
 	seq, err := changes.Append(ctx, tx, changes.Metadata{Type: changes.MessageUpsert, EntityID: id,
 		Revision: m.Revision + 1, BotID: &m.BotID, CreatedAt: now})
@@ -114,14 +145,16 @@ func (r *Repository) EditApplicationTx(ctx context.Context, tx *sql.Tx, identity
 		return Edited{}, ErrAffectedRows
 	}
 	m.Format, m.Text, m.ButtonsJSON, m.Revision, m.UpdatedAt = in.Format, in.Text, buttons, m.Revision+1, now
+	m.applyCurrentReply(expected.reply)
 	return Edited{Message: m, LastChangeSeq: seq}, nil
 }
 
 // 只约束本消息行及其附件关联，不读写其他业务表。原始值保留NULL、文本字节、
-// 创建时间表示和关联位置；只允许正文/按钮/revision/更新时间在编辑中变化。
+// 创建时间表示和关联位置；回复覆盖独立于创建引用，只有完整替换入口能更新。
 type editStoredSnapshot struct {
 	message     [13]any
 	attachments [][6]any
+	reply       currentReply
 }
 
 func editStoredSnapshotTx(ctx context.Context, tx *sql.Tx, botID, id string) (editStoredSnapshot, error) {
@@ -153,6 +186,11 @@ func editStoredSnapshotTx(ctx context.Context, tx *sql.Tx, botID, id string) (ed
 	if live := snapshot.message[9]; live != nil && live != snapshot.message[10] {
 		return editStoredSnapshot{}, ErrInvalid
 	}
+	reply, err := readCurrentReplyTx(ctx, tx, botID, id)
+	if err != nil {
+		return editStoredSnapshot{}, err
+	}
+	snapshot.reply = reply
 	rows, err := tx.QueryContext(ctx, `SELECT r.attachment_id,r.kind,r.position,a.id,a.bot_id,a.kind
         FROM message_attachments r LEFT JOIN attachments a ON a.id=r.attachment_id
         WHERE r.message_id=? ORDER BY r.position,r.attachment_id`, id)

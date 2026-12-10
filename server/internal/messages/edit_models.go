@@ -22,6 +22,12 @@ type EditTextButtonsInput struct {
 	Buttons          [][]Button
 }
 
+// EditCurrentReplyInput 在同一次CAS中完整替换正文、按钮和当前回复。空引用表示清除。
+type EditCurrentReplyInput struct {
+	EditTextButtonsInput
+	ReplyToMessageID *string
+}
+
 // Edited始终是事务内候选。事务拥有者须传播任何错误，且仅在真实COMMIT成功后
 // 才能发布；失败必须丢弃候选，不能把此结果当作持久成功回执。
 type Edited struct {
