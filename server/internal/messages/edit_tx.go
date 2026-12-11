@@ -3,6 +3,7 @@ package messages
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"math"
 	"reflect"
 	"strings"
@@ -21,38 +22,58 @@ func (r *Repository) EditApplicationTx(ctx context.Context, tx *sql.Tx, identity
 
 // EditApplicationCurrentReplyTx 使用同一可信事务，保留创建引用与附件关系。
 func (r *Repository) EditApplicationCurrentReplyTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditCurrentReplyInput) (Edited, error) {
-	return r.editApplicationTx(ctx, tx, identity, in.EditTextButtonsInput, &in)
+	return r.editApplicationTx(ctx, tx, identity, in.EditTextButtonsInput, &editReplacement{reply: in.ReplyToMessageID})
 }
 
-func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditTextButtonsInput, replacement *EditCurrentReplyInput) (Edited, error) {
-	if r == nil || tx == nil || r.now == nil {
-		return Edited{}, ErrInvalid
-	}
-	// 身份复核必须早于正文读取；公开Actor字段不能代替真实凭据代次/能力。
-	if err := bots.AuthorizeTx(ctx, tx, identity, in.BotID, bots.Edit); err != nil {
-		return Edited{}, err
-	}
-	buttons, err := validateEditTextButtons(in)
+type editReplacement struct {
+	reply *string
+	// nil 保留原附件关系。完整替换先归一为空切片或有序引用。
+	attachments []AttachmentReference
+}
+
+func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditTextButtonsInput, replacement *editReplacement) (Edited, error) {
+	buttons, err := r.prepareApplicationEditTx(ctx, tx, identity, in, replacement)
 	if err != nil {
 		return Edited{}, err
 	}
-	if replacement != nil && replacement.ReplyToMessageID != nil && !idempotency.ValidKey(*replacement.ReplyToMessageID) {
-		return Edited{}, ErrInvalid
+	return r.applyApplicationEditTx(ctx, tx, identity, in, replacement, buttons, nil)
+}
+
+func (r *Repository) prepareApplicationEditTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditTextButtonsInput, replacement *editReplacement) (json.RawMessage, error) {
+	if ctx == nil || r == nil || tx == nil || r.now == nil {
+		return nil, ErrInvalid
 	}
-	// TECH §2.3要求callback仅属于具备接收能力的Bot；复用既有能力检查，
-	// 不执行claim、不生成delivery。URL-only按钮不要求receive。
-	callback := editHasCallback(in.Buttons)
-	if callback {
+	// 身份复核早于正文和幂等回执读取，公开参数不能代替真实凭据代次。
+	if err := bots.AuthorizeTx(ctx, tx, identity, in.BotID, bots.Edit); err != nil {
+		return nil, err
+	}
+	buttons, err := validateEditTextButtons(in)
+	if err != nil {
+		return nil, err
+	}
+	if replacement != nil && replacement.reply != nil && !idempotency.ValidKey(*replacement.reply) {
+		return nil, ErrInvalid
+	}
+	// TECH §2.3要求callback仅属于具备接收能力的Bot，不生成投递。
+	if editHasCallback(in.Buttons) {
 		if err := bots.AuthorizeTx(ctx, tx, identity, in.BotID, bots.Claim); err != nil {
-			return Edited{}, err
+			return nil, err
 		}
 	}
+	return buttons, nil
+}
+
+func (r *Repository) applyApplicationEditTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, in EditTextButtonsInput, replacement *editReplacement, buttons json.RawMessage, saveReceipt func(Edited) error) (Edited, error) {
 	id := strings.ToLower(in.MessageID)
 	m, err := r.GetHistoryMessageTx(ctx, tx, in.BotID, id)
 	if err != nil {
 		return Edited{}, err
 	}
+	replaceAttachments := replacement != nil && replacement.attachments != nil
 	if m.Sender != Application {
+		if replaceAttachments {
+			return Edited{}, ErrHistoryNotFound
+		}
 		return Edited{}, bots.ErrForbidden
 	}
 	// 原引用按既有创建规则持久化为小写UUIDv4，坏值不能在编辑时修复或清空。
@@ -70,9 +91,12 @@ func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity
 	if err != nil {
 		return Edited{}, err
 	}
-	// 本有限原语保留已有附件，因此attachment-only消息可以清空正文/按钮；
-	// 空回复本身不算内容，也不能据此创建无内容的当前快照。
-	if in.Text == "" && len(in.Buttons) == 0 && len(m.AttachmentRefs) == 0 {
+	refs := m.AttachmentRefs
+	if replaceAttachments {
+		refs = replacement.attachments
+	}
+	// 回复本身不算内容。完整替换只以新附件为准。
+	if in.Text == "" && len(in.Buttons) == 0 && len(refs) == 0 {
 		return Edited{}, ErrInvalid
 	}
 	if m.Revision != in.ExpectedRevision {
@@ -83,13 +107,18 @@ func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity
 	}
 	if replacement != nil {
 		expected.reply = currentReply{present: true}
-		if replacement.ReplyToMessageID != nil {
-			replyID := strings.ToLower(*replacement.ReplyToMessageID)
+		if replacement.reply != nil {
+			replyID := strings.ToLower(*replacement.reply)
 			if err := r.ValidateReplyTx(ctx, tx, in.BotID, replyID); err != nil {
 				return Edited{}, err
 			}
 			expected.reply.display = sql.NullString{String: replyID, Valid: true}
 			expected.reply.live = expected.reply.display
+		}
+	}
+	if replaceAttachments {
+		if err := r.validateEditAttachmentsTx(ctx, tx, in.BotID, refs); err != nil {
+			return Edited{}, err
 		}
 	}
 	now := r.now().UTC()
@@ -110,33 +139,56 @@ func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity
 			return Edited{}, err
 		}
 	}
+	if replaceAttachments {
+		if err := replaceEditAttachmentsTx(ctx, tx, id, len(expected.attachments), refs); err != nil {
+			return Edited{}, err
+		}
+		expected.attachments = editAttachmentSnapshot(in.BotID, refs)
+	}
 	seq, err := changes.Append(ctx, tx, changes.Metadata{Type: changes.MessageUpsert, EntityID: id,
 		Revision: m.Revision + 1, BotID: &m.BotID, CreatedAt: now})
 	if err != nil {
 		return Edited{}, err
 	}
-	// IGNORE可令LastInsertId沿用旧值；本入口须在下一次写入前确认本次插入，
-	// 并验证真实行仍与本次编辑匹配，不能让正文成功而同步变更缺失。
+	// IGNORE 可以令 LastInsertId 沿用旧值，先核本次真实写入行数。
 	var affected int64
-	var matching bool
-	if err := tx.QueryRowContext(ctx, `SELECT changes(),EXISTS(
-        SELECT 1 FROM changes WHERE change_seq=? AND type=? AND entity_id=? AND revision=? AND bot_id=? AND created_at=?)`,
-		seq, string(changes.MessageUpsert), id, m.Revision+1, m.BotID, now.Format(time.RFC3339Nano)).Scan(&affected, &matching); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT changes()").Scan(&affected); err != nil {
 		return Edited{}, err
 	}
-	if affected != 1 || !matching {
+	if affected != 1 {
 		return Edited{}, ErrAffectedRows
 	}
-	// SQL触发器等同事务内副作用也不能使已撤销身份带着候选成功返回。
+	m.Format, m.Text, m.ButtonsJSON, m.Revision, m.UpdatedAt = in.Format, in.Text, buttons, m.Revision+1, now
+	m.AttachmentRefs = refs
+	m.applyCurrentReply(expected.reply)
+	candidate := Edited{Message: m, LastChangeSeq: seq}
+	if saveReceipt != nil {
+		if seq <= *m.CreatedChangeSeq {
+			return Edited{}, ErrAffectedRows
+		}
+		if err := saveReceipt(candidate); err != nil {
+			return Edited{}, err
+		}
+	}
+	// 回执写入也是事务的一部分，在它之后校验权限、changes 和精确业务快照。
 	if err := bots.AuthorizeTx(ctx, tx, identity, in.BotID, bots.Edit); err != nil {
 		return Edited{}, err
 	}
-	if callback {
+	if editHasCallback(in.Buttons) {
 		if err := bots.AuthorizeTx(ctx, tx, identity, in.BotID, bots.Claim); err != nil {
 			return Edited{}, err
 		}
 	}
-	expected.message[5], expected.message[6], expected.message[7], expected.message[8], expected.message[12] = m.Revision+1, in.Format, in.Text, string(buttons), now.Format(time.RFC3339Nano)
+	var matching bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM changes WHERE change_seq=? AND type=? AND entity_id=? AND revision=? AND bot_id=? AND created_at=?)`,
+		seq, string(changes.MessageUpsert), id, m.Revision, m.BotID, now.Format(time.RFC3339Nano)).Scan(&matching); err != nil {
+		return Edited{}, err
+	}
+	if !matching {
+		return Edited{}, ErrAffectedRows
+	}
+	expected.message[5], expected.message[6], expected.message[7], expected.message[8], expected.message[12] = m.Revision, in.Format, in.Text, string(buttons), now.Format(time.RFC3339Nano)
 	current, err := editStoredSnapshotTx(ctx, tx, in.BotID, id)
 	if err != nil {
 		return Edited{}, err
@@ -144,9 +196,12 @@ func (r *Repository) editApplicationTx(ctx context.Context, tx *sql.Tx, identity
 	if !reflect.DeepEqual(current, expected) {
 		return Edited{}, ErrAffectedRows
 	}
-	m.Format, m.Text, m.ButtonsJSON, m.Revision, m.UpdatedAt = in.Format, in.Text, buttons, m.Revision+1, now
-	m.applyCurrentReply(expected.reply)
-	return Edited{Message: m, LastChangeSeq: seq}, nil
+	if replaceAttachments {
+		if err := r.validateEditAttachmentsTx(ctx, tx, in.BotID, refs); err != nil {
+			return Edited{}, err
+		}
+	}
+	return candidate, nil
 }
 
 // 只约束本消息行及其附件关联，不读写其他业务表。原始值保留NULL、文本字节、

@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	ErrRevisionConflict  = errors.New("messages: revision conflict")
-	ErrRevisionExhausted = errors.New("messages: revision exhausted")
+	ErrRevisionConflict          = errors.New("messages: revision conflict")
+	ErrRevisionExhausted         = errors.New("messages: revision exhausted")
+	ErrEditAttachmentUnavailable = errors.New("messages: edit attachment unavailable")
 )
 
 // EditTextButtonsInput仅用于内部可信事务，不对应公开EditMessageRequest。
@@ -26,6 +27,13 @@ type EditTextButtonsInput struct {
 type EditCurrentReplyInput struct {
 	EditTextButtonsInput
 	ReplyToMessageID *string
+}
+
+// EditApplicationInput 完整替换应用消息的正文、按钮、当前回复和有序附件。
+// Attachments 中省略的旧关系在提交后不再属于当前消息。
+type EditApplicationInput struct {
+	EditCurrentReplyInput
+	Attachments []AttachmentReference
 }
 
 // Edited始终是事务内候选。事务拥有者须传播任何错误，且仅在真实COMMIT成功后
