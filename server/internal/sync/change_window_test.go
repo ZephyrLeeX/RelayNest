@@ -254,3 +254,19 @@ func TestChangeWindowFailsClosed(t *testing.T) {
 		t.Fatalf("missing transaction: %v", err)
 	}
 }
+
+func TestChangeWindowRejectsBlobEpoch(t *testing.T) {
+	f := setup(t)
+	seed(t, f, 1)
+	before := readWindow(t, f.other, "device", nil, 1)
+	execSQL(t, f.s, "UPDATE system_state SET sync_epoch=CAST(sync_epoch AS BLOB) WHERE id=1")
+	if got := scalar(t, f.other, "SELECT count(*) FROM system_state WHERE sync_epoch=CAST(? AS BLOB) AND typeof(sync_epoch)='blob'", before.Next.Epoch); got != 1 {
+		t.Fatal("夹具未将同一 UUID 存为 BLOB")
+	}
+	for _, position := range []*read.ChangePosition{nil, &before.Next} {
+		window, err := queryWindow(ctx, f.other, "device", position, 1)
+		if !errors.Is(err, read.ErrChangeWindowUnavailable) || window.Events != nil || window.Next != (read.ChangePosition{}) {
+			t.Fatalf("错误的 epoch 存储类型仍返回变更或游标: %+v %v", window, err)
+		}
+	}
+}

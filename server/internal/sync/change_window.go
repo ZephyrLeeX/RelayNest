@@ -52,12 +52,17 @@ func ReadChangeWindowTx(ctx context.Context, tx *sql.Tx, deviceID string, positi
 	if err != nil {
 		return ChangeWindow{}, fmt.Errorf("%w: %w", ErrChangeWindowUnavailable, err)
 	}
+	var epochType string
 	var rawFloor any
 	var last changes.Sequence
-	err = tx.QueryRowContext(ctx, `SELECT change_floor, COALESCE((SELECT max(change_seq) FROM changes), 0)
-		FROM system_state WHERE id = 1`).Scan(&rawFloor, &last)
+	err = tx.QueryRowContext(ctx, `SELECT typeof(sync_epoch), change_floor, COALESCE((SELECT max(change_seq) FROM changes), 0)
+		FROM system_state WHERE id = 1`).Scan(&epochType, &rawFloor, &last)
 	if err != nil {
 		return ChangeWindow{}, fmt.Errorf("%w: %w", ErrChangeWindowUnavailable, err)
+	}
+	// database/sql 可以把 BLOB 转成 string，UUID 合法仍需验证原 SQLite 类型。
+	if epochType != "text" {
+		return ChangeWindow{}, fmt.Errorf("%w: %w", ErrChangeWindowUnavailable, changes.ErrInvalidEpoch)
 	}
 	floor, ok := rawFloor.(int64)
 	if !ok || floor < 0 || last < 0 {
