@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	sqlite3 "modernc.org/sqlite/lib"
+
 	"relaynest/server/internal/changes"
 	"relaynest/server/internal/storage"
 	read "relaynest/server/internal/sync"
@@ -237,8 +239,7 @@ func TestPruneChangeLogFailureRollsBack(t *testing.T) {
 		{"floor-ignore", `CREATE TRIGGER fail BEFORE UPDATE OF change_floor ON system_state BEGIN SELECT RAISE(IGNORE); END`, false},
 		{"floor-rewrite", `CREATE TRIGGER fail AFTER UPDATE OF change_floor ON system_state BEGIN UPDATE system_state SET change_floor=OLD.change_floor WHERE id=1; END`, false},
 		{"commit", `CREATE TABLE parent(id PRIMARY KEY);
-			CREATE TABLE child(id REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
-			CREATE TRIGGER fail AFTER UPDATE OF change_floor ON system_state BEGIN INSERT INTO child VALUES(1); END`, true},
+			CREATE TABLE child(id REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);`, true},
 		{"cancel", "", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -259,6 +260,12 @@ func TestPruneChangeLogFailureRollsBack(t *testing.T) {
 					return err
 				}
 				staged = candidate == (ChangeLogPruneResult{Floor: last, Deleted: 1})
+				if scenario.name == "commit" {
+					// 在清理成功返回候选后注入延迟约束，必须在 SQLite COMMIT 才失败。
+					if _, err := tx.ExecContext(ctx, "INSERT INTO child VALUES(1)"); err != nil {
+						t.Fatalf("延迟外键写入在 COMMIT 前失败: %v", err)
+					}
+				}
 				if scenario.name == "cancel" {
 					cancel()
 					return ctx.Err()
@@ -273,7 +280,19 @@ func TestPruneChangeLogFailureRollsBack(t *testing.T) {
 				!scenario.staged && (!errors.Is(err, ErrChangeLogUnavailable) || candidate != (ChangeLogPruneResult{})) {
 				t.Fatalf("错误分类或失败候选不一致: %+v %v", candidate, err)
 			}
-			if scenario.setup != "" {
+			if scenario.name == "commit" {
+				var foreignKeyError interface{ Code() int }
+				if !errors.As(err, &foreignKeyError) || foreignKeyError.Code() != sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY {
+					t.Fatalf("预期 SQLite COMMIT 返回延迟外键错误: %v", err)
+				}
+				var children int
+				err := other.Read(ctx, func(tx *sql.Tx) error {
+					return tx.QueryRowContext(ctx, "SELECT count(*) FROM child").Scan(&children)
+				})
+				if err != nil || children != 0 {
+					t.Fatalf("COMMIT 失败后残留延迟写入: %d %v", children, err)
+				}
+			} else if scenario.setup != "" {
 				retentionExec(t, other, "DROP TRIGGER fail")
 			}
 			if retry := prune(t, other, now, 30); retry != (ChangeLogPruneResult{Floor: last, Deleted: 1}) {
@@ -341,5 +360,57 @@ func TestPruneChangeLogAgeInputAndHugeRetention(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPruneChangeLogRejectsExtraTailDelete(t *testing.T) {
+	for _, scenario := range []struct {
+		name, trigger string
+	}{
+		{"delete", `CREATE TRIGGER fail AFTER DELETE ON changes WHEN OLD.change_seq=1
+			BEGIN DELETE FROM changes WHERE change_seq=2; END`},
+		{"floor", `CREATE TRIGGER fail AFTER UPDATE OF change_floor ON system_state
+			BEGIN DELETE FROM changes WHERE change_seq=2; END`},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			s, other := openRetention(t)
+			ctx := context.Background()
+			now := time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)
+			seqs := appendRetentionEvents(t, s, now.AddDate(0, 0, -31), now, now.Add(time.Hour))
+			if !slices.Equal(seqs, []changes.Sequence{1, 2, 3}) {
+				t.Fatalf("触发器夹具未命中预期序号: %v", seqs)
+			}
+			first, err := retentionWindow(t, other, nil, 1)
+			if err != nil || first.Next.Position != seqs[0] || first.Next.HighWatermark != seqs[2] || first.Next.CycleComplete {
+				t.Fatalf("未获得原游标: %+v %v", first, err)
+			}
+			retentionExec(t, s, scenario.trigger)
+			var candidate ChangeLogPruneResult
+			failed := s.Write(ctx, func(tx *sql.Tx) error {
+				var err error
+				candidate, err = PruneChangeLogTx(ctx, tx, now, 30)
+				return err
+			})
+			assertTail := func() {
+				t.Helper()
+				page, err := retentionWindow(t, other, &first.Next, 10)
+				if err != nil || len(page.Events) != 2 || page.Events[0].Sequence != seqs[1] ||
+					page.Events[1].Sequence != seqs[2] || page.Next.Position != first.Next.HighWatermark ||
+					page.Next.Epoch != first.Next.Epoch || !page.Next.CycleComplete {
+					t.Fatalf("原有效游标的下一页丢失了未到期事件: %+v %v", page, err)
+				}
+			}
+			assertTail()
+			floor, count := retentionState(t, other)
+			if !errors.Is(failed, ErrChangeLogUnavailable) || candidate != (ChangeLogPruneResult{}) ||
+				floor != int64(0) || count != 3 {
+				t.Fatalf("附加删除未阻止提交或未完整回滚: %+v %v floor=%v count=%d", candidate, failed, floor, count)
+			}
+			retentionExec(t, other, "DROP TRIGGER fail")
+			if retry := prune(t, other, now, 30); retry != (ChangeLogPruneResult{Floor: seqs[0], Deleted: 1}) {
+				t.Fatalf("移除故障后不能清理原前缀: %+v", retry)
+			}
+			assertTail()
+		})
 	}
 }

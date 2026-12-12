@@ -51,6 +51,11 @@ func PruneChangeLogTx(ctx context.Context, tx *sql.Tx, now time.Time, retentionD
 		return next, err
 	}
 
+	// RowsAffected 只报告直接写入。记录同一连接的累计变更数以发现触发器的额外写入。
+	var writesBefore int64
+	if err := tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&writesBefore); err != nil {
+		return ChangeLogPruneResult{}, fmt.Errorf("%w: %w", ErrChangeLogUnavailable, err)
+	}
 	removed, err := tx.ExecContext(ctx, "DELETE FROM changes WHERE change_seq>? AND change_seq<=?", floor, next.Floor)
 	if err != nil {
 		return ChangeLogPruneResult{}, fmt.Errorf("%w: %w", ErrChangeLogUnavailable, err)
@@ -66,11 +71,12 @@ func PruneChangeLogTx(ctx context.Context, tx *sql.Tx, now time.Time, retentionD
 		return ChangeLogPruneResult{}, ErrChangeLogUnavailable
 	}
 	var keptPrefix bool
-	if err := tx.QueryRowContext(ctx, "SELECT change_floor,EXISTS(SELECT 1 FROM changes WHERE change_seq<=?) FROM system_state WHERE id=1",
-		next.Floor).Scan(&rawFloor, &keptPrefix); err != nil {
+	var writesAfter int64
+	if err := tx.QueryRowContext(ctx, "SELECT change_floor,EXISTS(SELECT 1 FROM changes WHERE change_seq<=?),total_changes() FROM system_state WHERE id=1",
+		next.Floor).Scan(&rawFloor, &keptPrefix, &writesAfter); err != nil {
 		return ChangeLogPruneResult{}, fmt.Errorf("%w: %w", ErrChangeLogUnavailable, err)
 	}
-	if keptPrefix || rawFloor != int64(next.Floor) {
+	if keptPrefix || rawFloor != int64(next.Floor) || writesAfter-writesBefore != int64(next.Deleted)+1 {
 		return ChangeLogPruneResult{}, ErrChangeLogUnavailable
 	}
 	return next, nil
