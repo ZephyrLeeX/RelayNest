@@ -28,6 +28,22 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be07-change-log-floor"></a>
+
+### BE-07-02-CHANGE-LOG-FLOOR 变更日志过期前缀与原子 floor
+
+- `done`（2026-12-12）。实施 `/root/c_integrator` `0c3d18bc6a5581dc604a3f0139cf213b8c14e727`，A01 `/root/planner` 独立复现 `E-A01-01`。F01 `/root/push_plan` `84dab4bcaca48bd2bb82cfb2ede8b707a1b244be` 使额外触发器写入完整回滚，合法游标保持原未过期尾部。原 RED 与同用例 GREEN 保留，真实延迟外键 COMMIT 继续验证。A02 `/root/contract` PASS，编号 CLOSED。
+- I01 `/root/e_integrator` 从 `af7aeb0d7bf93cf2222474d6879cd9fd9ea4eee6` 精确接入 `f727bf839e638bb06f8f10a87a031d45d2bc964f`、`367b9fb6902bab74abf6b9f17ca6b388d5bd3c72`。仅两个 `internal/retention` 文件，按 UTC 整日裁连续过期前缀并同事务推进 floor，配合增量窗口保留等值游标及明确失效。无迁移和运行时接线。
+- F01 与 I01 各自新跑四包普通及 Race 各 61／154、定向各 6／21，通过 mod verify、受影响 vet、全 build、gofmt、Git diff 及 251 项受测输入核对。全服普通及 Race、消息保留、生产调度与幂等墓碑留后续。证据 `backend-evidence/{E-auditor,E-fixer,E-auditor-a02,E-I01}`。
+
+<a id="g5-be04-edit-idempotent-attachments"></a>
+
+### BE-04-02-EDIT-IDEMPOTENT-ATTACHMENTS 编辑幂等与当前附件关系
+
+- `done`（2026-12-12）。实施 `/root/planner` `cf89a5b2ed9c5f421f60cb64ca9365e1929b3866`，A01 `/root/c_integrator` PASS。I01 `/root/contract` 验证 `be92266a90d54a7ebd8bcaf42cbab6dc1bec765a`，按 server／Web 完整同树从 `d43e6da720f3ff76c63a5a018cc58a41ff96db4b` 精确接入 `af7aeb0d7bf93cf2222474d6879cd9fd9ea4eee6`。
+- 四个消息仓储实现文件与一个新测试，无迁移。完整替换当前附件关系，鉴权后先恢复幂等回执再做新 CAS。原响应保留对应版本的回复关系、附件顺序和正文。SQLite 真实双 Store、重启、权限轮换及 COMMIT 回滚通过。公开 PATCH 另见 [BE-04-02](BACKEND.md#be-04-02)。
+- 实施定向 25／153、全服普通复跑 551／3091、六包 Race 146／640、cmd 定向 Race 16／89。首跑既有用例 WAL setup timeout 保留，按原 50ms 及断言复跑通过。I01 四包普通及 Race 各 95／387、cmd 定向各 17／88，mod verify、vet、build、fmt、diff 通过。证据 `backend-evidence/{B2a-implementer,B2a-auditor,B2a-I01}`。
+
 <a id="g5-be10-push-source-read-lifecycle"></a>
 
 ### BE-10-02-PUSH-SOURCE-READ-LIFECYCLE 推送源消息及已读生命周期

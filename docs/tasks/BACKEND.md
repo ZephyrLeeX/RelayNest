@@ -251,14 +251,12 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 已完成[当前回复关系与消息 CAS](COMPLETED.md#g5-be04-current-reply-storage)。0016 已占用。
 
-#### BE-04-02-EDIT-IDEMPOTENT-ATTACHMENTS 编辑幂等与当前附件关系
+已完成[编辑幂等与当前附件关系](COMPLETED.md#g5-be04-edit-idempotent-attachments)。
 
-- 状态 `running`（2026-12-11，`todo → ready → running`）。Planner 与实施 `/root/planner`，固定基线 `789882183a8f5034e81db2c3ca2471bfc0882d3b`。只占 `server/internal/messages/{edit_tx.go,edit_models.go,edit_attachments.go,edit_idempotent.go}` 及相关新增测试，无迁移。
-- 依赖已集成的当前回复 CAS、附件上传与 0012。事务内复核 Bot 权限、先恢复幂等回执、再 CAS，完整替换当前应用消息的附件关系并检查 `changes` 和原回执快照。HTTP 接线和 BE-05-02 其余保护引用留后续独立验收。
-- 2026-12-11 `running → review`，固定实现 `cf89a5b2ed9c5f421f60cb64ca9365e1929b3866`。定向普通 25／153 PASS，隔离树已释放，宽检查在共享 Go 窗口排队。A01 `/root/c_integrator` 固定源码独审。
-- 2026-12-12 A01 PASS，无阻止编号。实施受影响包和真实 cmd 定向 Race 已过。首轮全服普通在既有授权用例建库时命中 WAL context deadline，未进入业务断言，保留原件并用原断言、原超时复跑。独立 I01 候选等待该门槛。
+#### BE-04-02-EDIT-HTTP 正式应用消息编辑入口
 
-- Planner 复评确认，正式 PATCH 所需的当前应用消息附件关系可使用既有 0012 与附件 `ReadyTx`，只在编辑事务替换当前关系。先集成当前回复仓储，再实现附件替换与编辑幂等，随后接真实 PATCH。应用消息目前没有需保护的 `message.created` 投递。回调及投递附件保护由 BE-04-05 和 BE-05-02 继续验收，避免让完整附件父任务成为正式 PATCH 的前置条件。
+- 2026-12-12 `todo → ready → running`，Planner／实施 `/root/planner`，基线 `af7aeb0d7bf93cf2222474d6879cd9fd9ea4eee6`。仅 `server/internal/httpapi/{message_edit.go,messages.go,router.go}`、`server/cmd/relaynest/{main.go,message_edit_test.go}` 和新增 HTTP 测试，无迁移。
+- 依赖已集成的当前回复、编辑幂等与附件 CAS。接冻结 `PATCH /api/v1/bot/messages/{id}`，交付真实 Bot 认证、完整替换、幂等、资源隔离及 HTTPS／SQLite 故障与竞争验收。回调与投递附件保护保留在各自父项。
 
 <a id="be-04-03"></a>
 
@@ -376,6 +374,11 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-01 原子领取与 Long Polling
 
+#### BE-06-01-PENDING-LEASE 管理员消息的原子领取仓储
+
+- 2026-12-12 `todo → ready → running`。Planner `/root/planner`，契约复核及实施 `/root/contract`，固定基线 `af7aeb0d7bf93cf2222474d6879cd9fd9ea4eee6`。已核 root 和其他工作树，无 0017 冲突，本项独占该迁移、`server/internal/delivery` 的新领取文件及七处迁移计数测试。
+- 消费真实管理员消息入队、Bot receive 授权和 `changes`。只交付已有管理员消息的可信原子 pending→leased 内核及旧库升级，冻结 120 秒、FIFO、提交前重验及不可变载荷。完整 HTTP、Long Polling、租约回收／ACK、回调、投递附件保护及生命周期集成继续由父项验收。
+
 - 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
 
 - 旧ID：`P06-01`；类型：有限 leaf；状态：未开始。
@@ -453,10 +456,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-07-02 变更 floor 与幂等墓碑回收
 
-#### BE-07-02-CHANGE-LOG-FLOOR 变更日志过期前缀与原子 floor
-
-- 2026-12-11 `todo → ready → running`。Planner／实施 `/root/c_integrator`，基线 `3037b2cf284ea9c69ae06c75b7683f5692798ceb`，仅 `server/internal/retention/{change_log.go,change_log_test.go}`，独立工作树。
-- 依赖已准确集成的增量窗口和 SQLite 变更日志。仅可信事务删除有界的连续过期前缀并原子推进 floor。用现有读窗口验收旧游标与等值，生产设置、消息保留、调度和幂等墓碑仍待父项。
+已完成[变更日志过期前缀与原子 floor](COMPLETED.md#g5-be07-change-log-floor)。生产保留、幂等墓碑和实际调度继续由父项验收。
 
 - 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
 
