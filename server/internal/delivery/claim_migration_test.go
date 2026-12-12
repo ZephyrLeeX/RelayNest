@@ -179,3 +179,50 @@ func TestClaimMigrationPreservesOldSnapshotAndTombstone(t *testing.T) {
 		})
 	}
 }
+
+// 实际领取的资格表达式和排序取自 selectPendingTx；独立大积压探针也验证原查询。
+func TestClaimMigrationUsesPendingFIFOIndex(t *testing.T) {
+	cfg := storage.Config{Path: filepath.Join(t.TempDir(), "fifo.sqlite")}
+	makeLegacyDeliveryDatabase(t, cfg.Path, false)
+	store, err := storage.Open(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	if err := store.Read(t.Context(), func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(t.Context(), `EXPLAIN QUERY PLAN
+			SELECT delivery_id,event_id,payload_json,state_version,attempt,retry_generation,enqueue_seq,next_attempt_at
+			FROM deliveries WHERE bot_id=? AND state='pending'
+			AND substr(next_attempt_at,1,19)||'.'||substr(
+				CASE WHEN substr(next_attempt_at,20,1)='.' THEN substr(next_attempt_at,21,length(next_attempt_at)-21) ELSE '' END
+				|| '000000000',1,9)||'Z' <= ?
+			ORDER BY enqueue_seq,delivery_id LIMIT ?`, "old-bot", "2026-01-01T00:00:00.000000000Z", 1)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var plan []string
+		usesPendingIndex := false
+		hasTemporarySort := false
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				return err
+			}
+			plan = append(plan, detail)
+			usesPendingIndex = usesPendingIndex || strings.Contains(detail, "USING INDEX deliveries_pending (")
+			hasTemporarySort = hasTemporarySort || strings.Contains(detail, "TEMP B-TREE")
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if !usesPendingIndex || hasTemporarySort {
+			t.Fatalf("领取应由 pending FIFO 索引提供顺序: %v", plan)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

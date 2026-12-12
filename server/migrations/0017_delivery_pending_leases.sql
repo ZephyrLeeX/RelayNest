@@ -43,7 +43,8 @@ SELECT delivery_id,event_id,bot_id,payload_json,state,state_version,attempt,retr
 DROP TABLE deliveries;
 ALTER TABLE deliveries_next RENAME TO deliveries;
 
-CREATE INDEX deliveries_pending ON deliveries(bot_id, state, next_attempt_at, enqueue_seq);
+-- 先按 Bot 与 pending 状态定位，再按 FIFO 遍历。资格判定仍精确比较旧纳秒时间。
+CREATE INDEX deliveries_pending ON deliveries(bot_id, state, enqueue_seq, delivery_id);
 CREATE TRIGGER deliveries_snapshot_immutable BEFORE UPDATE OF delivery_id, event_id, bot_id, payload_json, enqueue_seq ON deliveries
 WHEN NEW.delivery_id IS NOT OLD.delivery_id OR NEW.event_id IS NOT OLD.event_id
     OR NEW.bot_id IS NOT OLD.bot_id OR NEW.payload_json IS NOT OLD.payload_json OR NEW.enqueue_seq IS NOT OLD.enqueue_seq
