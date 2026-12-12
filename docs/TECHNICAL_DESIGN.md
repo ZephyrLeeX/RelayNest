@@ -224,6 +224,7 @@ failed ──管理员手动重试──> pending（retry_generation + 1）
 | `push_registrations` / `device_notification_settings` | device/session、FCM 注册版本、更新时间；设备全局/Bot 设置与版本 |
 | `bots` / `bot_credentials` | bot_seq 计数、enabled、send/receive、元数据版本；两种 credential 摘要/代次 |
 | `messages` | UUID PK、bot_id、bot_seq、created_change_seq、sender、revision、正文格式、按钮 JSON、引用、created/updated；UNIQUE(bot_id,bot_seq) |
+| `message_reply_overrides` | message_id PK、当前公开引用 ID 和当前外键。无行表示沿用创建时引用，有行且公开 ID 为空表示已清除 |
 | `interaction_events` | event_id、bot_id、父消息/点击版本、callback 参数快照、来源设备、created_at |
 | `deliveries` | delivery_id、event_id UNIQUE、不可变载荷快照、state_version、状态、attempt、generation、consumer、租约摘要/时间、next_attempt、acked_at、错误码 |
 | `attachments` | UUID、bot_id、存储键 UNIQUE、文件名、MIME、size、sha256、staging/ready/deleting/missing、创建时间 |
@@ -233,7 +234,7 @@ failed ──管理员手动重试──> pending（retry_generation + 1）
 | `idempotency_keys` | 身份/操作/key UNIQUE、请求摘要、资源/响应元数据、清理时间 |
 | `push_jobs` | device/session、目标序号、状态、尝试、下次执行；允许按设备合并 |
 
-`messages.reply_to_message_id` 外键可 SET NULL，另存不可变原始引用 ID 用于 UI；不以级联引用阻止自然清理。`created_change_seq` 与创建事件在同一事务设置，bootstrap 以此限定创建高水位。deliveries 的必要载荷是不可变快照，不在重试时从最新消息重新拼装。callback 必要父消息在该投递未完成期间保持；依赖附件通过显式关系保护。ACK 事务释放该投递的附件/父消息保护引用，failed 不释放；仍被普通消息引用的文件继续保留。删除 Bot 的同步 tombstone 不使用会被 Bot 外键级联删除的行。
+历史界面读取当前回复关系。应用编辑完整替换该关系，省略回复字段即清除。创建时的原始引用 ID 保持不可变，供原始快照使用。引用源自然清理时，当前外键置空，界面保留当时生效的公开引用 ID 并显示已过期。`created_change_seq` 与创建事件在同一事务设置，bootstrap 以此限定创建高水位。deliveries 的必要载荷是不可变快照，不在重试时从最新消息重新拼装。callback 必要父消息在该投递未完成期间保持；依赖附件通过显式关系保护。ACK 事务释放该投递的附件/父消息保护引用，failed 不释放；仍被普通消息引用的文件继续保留。删除 Bot 的同步 tombstone 不使用会被 Bot 外键级联删除的行。
 
 关键索引：messages(bot_id,bot_seq)；deliveries(bot_id,state,next_attempt_at)、(state,lease_until)；changes(change_seq)；messages(created_at)；attachments(state,created_at)；sessions(token_hash)、(device_id,revoked_at)。不在大正文/密钥上建日志型索引。
 

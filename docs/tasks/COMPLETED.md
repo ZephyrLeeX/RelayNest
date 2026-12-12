@@ -28,6 +28,37 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be10-push-source-read-lifecycle"></a>
+
+### BE-10-02-PUSH-SOURCE-READ-LIFECYCLE 推送源消息及已读生命周期
+
+- `done`（2026-12-11）。实施 `/root/push_plan` `7b6e1cbacb89bde743e7c47a08ba027a0741134a`。A01 `/root/planner` PASS。I01 `/root/contract` 从 `789882183a8f5034e81db2c3ca2471bfc0882d3b` 精确接入 `9559639d0f3ebfa08a38f6753e50abb9109f398e`，与就绪探针组合到 `bfdcf67be4483d3aa7be511c00b46c81c044b3c6`。仅新增 `server/cmd/relaynest/push_source_read_lifecycle_test.go`。
+- 真实 Bot HTTPS、SQLite、双 Store、Worker 与 typed fake 覆盖排队、退避、Reserve／Begin／Check、外部调用前／期间／返回及持久化后。既有发送前过滤有效。Check 后的在途调用可发生，受理事实继续保留。注册、设置、会话／代次、期限及同设备接管围栏拒绝过时持久化。源缺失及代次用 SQL 夹具。真实清理、生产生命周期及厂商发送留父项。
+- 实施定向普通及 Race 各 11／71、完整 cmd 普通 101／564。I01 定向普通及 Race 各 12／72。A→D 组合全服普通 551／3111、受影响三包 Race 123／592 PASS。证据 `backend-evidence/{A-implementer,A-auditor,A-integrator,D-integrator}`。
+
+<a id="g5-be08-ready-probe"></a>
+
+### BE-08-01-READY-PROBE 生产就绪探针接线
+
+- `done`（2026-12-11）。实施 `/root/planner` `85807a442c00c7b9494e5cb8b4ee6a718c0cf29e`，A01 `/root/push_plan` PASS，I01 `/root/contract` 从 `9559639d0f3ebfa08a38f6753e50abb9109f398e` 精确接入 `bfdcf67be4483d3aa7be511c00b46c81c044b3c6`。五条路径位于 `cmd/relaynest` 和 `internal/attachments`，无迁移。
+- 生产 `/health/ready` 通过真实 TLS 验证 SQLite 实例及附件卷故障与恢复。旧装配 RED 为健康依赖下仍返回 503。I01 全服普通 551／3111、cmd／attachments／health 完整 Race 123／592 PASS，265 项受测输入同值，mod verify、vet、build、fmt 和 diff 通过。管理员投影、容量阈值、写压力、只读卷及实际 NAS 留父项。证据 `backend-evidence/{D-implementer,D-auditor,D-integrator}`。
+
+<a id="g5-be09-change-window"></a>
+
+### BE-09-01-CHANGE-WINDOW 固定高水位增量变更窗口
+
+- `done`（2026-12-11）。实施 `/root/planner` `b3c2b3c14b6482b8973de2b6de7e346da933bd9b`，A01 `/root/contract` 复现 BLOB epoch 被误接受（`BE09-CHANGE-WINDOW-A01-01`）。F01 `/root/push_plan` `d462d3294a05485afe0b12ca8b3973ddfcceb77b` 后原用例 GREEN，A02 `/root/contract` PASS，编号 CLOSED。
+- I01 `/root/c_integrator` 从 `bfdcf67be4483d3aa7be511c00b46c81c044b3c6` 精确接入 `055458866df409d42288e60c0ac14b014ea21ce4` 与 `3037b2cf284ea9c69ae06c75b7683f5692798ceb`。两个 `internal/sync` 文件，同读事务固定 H、有限续页、epoch／floor 和设备通知隔离。I01 定向普通及 Race 各 6／11，三包普通及 Race 各 55／133，267 项输入同值，静态检查与构建通过。完整 Sync HTTP、投影与真实保留留父项。证据 `backend-evidence/{C-auditor,C-fixer,C-auditor-a02,C-I01}`。
+
+<a id="g5-be04-current-reply-storage"></a>
+
+### BE-04-02-CURRENT-REPLY-STORAGE 当前回复关系与消息 CAS
+
+- 终态 `done`（2026-12-11，UTC+8）。Planner `/root/planner`，独立契约复核与实施 `/root/contract`，从 `acd18687ec7c760da5e155d69ff2fe79d4e75a74` 提交 `df946681633096593db758a7608f4e95db2d80af`。A01 `/root/push_plan` 独审 PASS，无阻止项。I01 `/root/planner` 从根 `748d2f4325b1157671177615553d4bbe84c77552` 准确集成 `789882183a8f5034e81db2c3ca2471bfc0882d3b`。server tree `1c3036d46f056ba33b9730ec03a14a7982cb3093`，根与 242 项受测输入同值，工作树、根 index 和 Go 窗口均已释放。
+- 新迁移 `0016_message_reply_overrides.sql` 独立存储当前展示 ID 与 live 引用，支持替换和清除，源消息清理后保最后生效的展示 ID。历史 HTTPS 读取当前回复关系，保留原始消息快照、创建回执、共享已读与待办语义。新增受信 CAS 路径在同一事务校验同 Bot 当前资源、revision、`changes` 及回滚。该子项共 17 路径，包括迁移、消息仓储、历史投影和计数回归。
+- 实施新跑定向 20／116、全服普通 545／3053、六包 Race 163／877、cmd 组合 Race 16／89 PASS。A01 单独用 SQLite 3.53.1 核对迁移及跨 Bot、管理员、缺失目标、不可变字段、清理和级联。I01 新跑组合普通 42／219 及 Race 14／64，通过 `go mod verify`、vet、build、gofmt、diff。实施全服普通与六包 Race 按准确同值复用，真实 Web embed 同值复用。全服 Race、公开 PATCH、编辑幂等及附件替换为 NOT_RUN，后续范围见 [BE-04-02](BACKEND.md#be-04-02)。
+- 证据目录 `backend-evidence` 下的 `B-implementer`、`B-auditor`、`B-I01`、`B-I01/fast-forward` 清单 SHA256 依次为 `b5a5e518dd5752ef32168c1270462e32d7e1113a809d5308b4b58c35ab136754`、`22324d2e8b11d1210ff893b327c9a4899dd8f2ed3f421961a69a3d136059dc0f`、`150cfbaf393f1dc40167ee223ba586b90fe06826a10eff9fdd50f8343c4c0693`、`60a27d4c93f8a73b52c07bd3a17908b8c63125edd8c0ca36c817e7f14fa6e64f`。
+
 <a id="g5-be10-push-exhaustion-expiry"></a>
 
 ### BE-10-02-PUSH-EXHAUSTION-EXPIRY HTTPS 待办耗尽与期限
