@@ -432,3 +432,75 @@ func TestAssembledMessageEditCompetingStoresAndRestart(t *testing.T) {
 	}
 	assertPatchEditMessage(t, status, raw, h)
 }
+
+func TestAssembledMessageEditRevisionRepresentations(t *testing.T) {
+	f := botHTTP(t, nil)
+	bot := clientMessageBot(t, f)
+	target := createPatchEditMessage(t, f, bot, patchEditKey, nil)
+	submit := func(key, revision string) (int, string, http.Header) {
+		t.Helper()
+		return patchEdit(t, f, target.ID, key, bot.APIToken.Token,
+			fmt.Sprintf(`{"format":"plain","text":"整数版本","expected_revision":%s}`, revision))
+	}
+
+	status, receipt, headers := submit(patchEditKey, "10e-1")
+	if edited := assertPatchEditMessage(t, status, receipt, headers); edited.Revision != 2 {
+		t.Fatalf("等值版本未准确更新: %d", edited.Revision)
+	}
+	committed := readSnapshot(t, f)
+	for _, value := range []string{
+		"1", "1.0000", "0.01e2", "0.001E+0003", "1e+" + strings.Repeat("0", 2048),
+		"1" + strings.Repeat("0", 2048) + "e-2048",
+	} {
+		status, body, headers := submit(patchEditKey, value)
+		assertPatchEditMessage(t, status, body, headers)
+		if body != receipt || readSnapshot(t, f) != committed {
+			t.Fatal("同键等值版本改变了回执或已提交状态")
+		}
+	}
+
+	for _, tc := range []struct {
+		name, value, code string
+		status            int
+	}{
+		{"fraction", "1.0000000000000000001", "INVALID_REQUEST", 400},
+		{"fraction-after-shift", "10e-2", "INVALID_REQUEST", 400},
+		{"overflow", "9.223372036854775808e18", "INVALID_REQUEST", 400},
+		{"negative-overflow", "-9223372036854775809.0", "INVALID_REQUEST", 400},
+		{"huge-positive-exponent", "1e2147483647", "INVALID_REQUEST", 400},
+		{"huge-negative-exponent", "1e-2147483648", "INVALID_REQUEST", 400},
+		{"long-exponent", "1e" + strings.Repeat("9", 8192), "INVALID_REQUEST", 400},
+		{"quoted", `"1.0"`, "INVALID_REQUEST", 400},
+		{"boolean", "true", "INVALID_REQUEST", 400},
+		{"null", "null", "VALIDATION_FAILED", 422},
+		{"zero", "-0.000e" + strings.Repeat("9", 4096), "VALIDATION_FAILED", 422},
+		{"negative-in-range", "-9.223372036854775808e18", "VALIDATION_FAILED", 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body, headers := submit(patchEditOtherKey, tc.value)
+			patchEditError(t, status, body, headers, tc.status, tc.code)
+			if readSnapshot(t, f) != committed {
+				t.Fatal("拒绝非法版本后持久状态改变")
+			}
+		})
+	}
+
+	// 大于浮点安全范围的相邻 revision 仍须精确区分。
+	f.sql("UPDATE messages SET revision=? WHERE id=?", int64(9223372036854775806), target.ID)
+	before := readSnapshot(t, f)
+	status, body, headers := submit(patchEditThirdKey, "9.223372036854775805e18")
+	patchEditError(t, status, body, headers, 409, "REVISION_CONFLICT")
+	if readSnapshot(t, f) != before {
+		t.Fatal("相邻旧版本改写了持久状态")
+	}
+	status, receipt, headers = submit(patchEditThirdKey, "9.223372036854775806e18")
+	if edited := assertPatchEditMessage(t, status, receipt, headers); edited.Revision != 9223372036854775807 {
+		t.Fatalf("高精度版本未准确更新: %d", edited.Revision)
+	}
+	committed = readSnapshot(t, f)
+	status, body, headers = submit(patchEditThirdKey, "9223372036854775806.00")
+	assertPatchEditMessage(t, status, body, headers)
+	if body != receipt || readSnapshot(t, f) != committed {
+		t.Fatal("高精度同键等值版本改变了回执或已提交状态")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -85,7 +86,7 @@ func (h *MessageEditHandler) EditBotMessage(w http.ResponseWriter, r *http.Reque
 
 type messageEditRequest struct {
 	messages.CreateRequest
-	ExpectedRevision int64 `json:"expected_revision"`
+	ExpectedRevision int64 `json:"-"`
 }
 
 func decodeMessageEdit(w http.ResponseWriter, r *http.Request) (messageEditRequest, bool) {
@@ -104,6 +105,15 @@ func decodeMessageEdit(w http.ResponseWriter, r *http.Request) (messageEditReque
 		botError(w, 400, "INVALID_REQUEST")
 		return in, false
 	}
+	revision := strings.TrimSpace(string(fields["expected_revision"]))
+	if revision != "null" {
+		value, ok := parseEditRevision(revision)
+		if !ok {
+			botError(w, 400, "INVALID_REQUEST")
+			return in, false
+		}
+		in.ExpectedRevision = value
+	}
 	for key, value := range fields {
 		if key != "reply_to_message_id" && strings.TrimSpace(string(value)) == "null" {
 			botError(w, 422, "VALIDATION_FAILED")
@@ -115,6 +125,54 @@ func decodeMessageEdit(w http.ResponseWriter, r *http.Request) (messageEditReque
 		return in, false
 	}
 	return in, true
+}
+
+// parseEditRevision 读取已验证 JSON 结构中的数字。只用十进制位移判断整数，
+// 不转浮点；补零前先限制为 int64 的十进制位数。
+func parseEditRevision(number string) (int64, bool) {
+	mantissa, negative := strings.CutPrefix(number, "-")
+	if len(mantissa) == 0 || mantissa[0] < '0' || mantissa[0] > '9' {
+		return 0, false
+	}
+	var exponent string
+	if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
+		mantissa, exponent = mantissa[:i], mantissa[i+1:]
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return 0, true
+	}
+	scale := int64(len(fraction))
+	if exponent != "" {
+		// 非零数在请求体长度限制内不可能抵消超过 int32 范围的指数。
+		shift, err := strconv.ParseInt(exponent, 10, 32)
+		if err != nil {
+			return 0, false
+		}
+		scale -= shift
+	}
+	if scale > 0 {
+		if scale >= int64(len(digits)) {
+			return 0, false
+		}
+		split := len(digits) - int(scale)
+		if strings.Trim(digits[split:], "0") != "" {
+			return 0, false
+		}
+		digits = digits[:split]
+	} else if scale < 0 {
+		const maxInt64Digits = 19
+		if -scale > maxInt64Digits-int64(len(digits)) {
+			return 0, false
+		}
+		digits += strings.Repeat("0", int(-scale))
+	}
+	if negative {
+		digits = "-" + digits
+	}
+	revision, err := strconv.ParseInt(digits, 10, 64)
+	return revision, err == nil
 }
 
 // 每种按钮只能携带自己的字段，不能靠 Go 指针把显式 null 当成省略。
