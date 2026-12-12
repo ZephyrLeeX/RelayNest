@@ -82,27 +82,8 @@ func (h *MessageHandler) CreateClientMessage(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *MessageHandler) CreateBotMessage(w http.ResponseWriter, r *http.Request) {
-	values := r.Header.Values("Authorization")
-	if len(values) != 1 {
-		botError(w, 401, "UNAUTHORIZED")
-		return
-	}
-	parts := strings.Fields(values[0])
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		botError(w, 401, "UNAUTHORIZED")
-		return
-	}
-	identity, match, err := h.bots.DiscoverAPIIdentity(r.Context(), parts[1])
-	if err != nil {
-		messageError(w, err)
-		return
-	}
-	if match != bots.APIMatched {
-		botError(w, 401, "UNAUTHORIZED")
-		return
-	}
-	if !identity.Capabilities().Send {
-		botError(w, 403, "FORBIDDEN")
+	identity, ok := authorizeBotMessageSend(w, r, h.bots)
+	if !ok {
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
@@ -122,6 +103,33 @@ func (h *MessageHandler) CreateBotMessage(w http.ResponseWriter, r *http.Request
 	}
 	m := out.Message
 	botJSON(w, 201, messageResponse{m.ID, m.BotID, strconv.FormatInt(m.BotSeq, 10), m.Revision, m.Sender, m.Format, m.Text, []messages.AttachmentReference{}, m.OriginalReplyToMessageID, [][]messages.Button{}, m.CreatedAt, m.UpdatedAt})
+}
+
+func authorizeBotMessageSend(w http.ResponseWriter, r *http.Request, repo *bots.Repository) (bots.Identity, bool) {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 {
+		botError(w, 401, "UNAUTHORIZED")
+		return bots.Identity{}, false
+	}
+	parts := strings.Fields(values[0])
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		botError(w, 401, "UNAUTHORIZED")
+		return bots.Identity{}, false
+	}
+	identity, match, err := repo.DiscoverAPIIdentity(r.Context(), parts[1])
+	if err != nil {
+		messageError(w, err)
+		return bots.Identity{}, false
+	}
+	if match != bots.APIMatched {
+		botError(w, 401, "UNAUTHORIZED")
+		return bots.Identity{}, false
+	}
+	if !identity.Capabilities().Send {
+		botError(w, 403, "FORBIDDEN")
+		return bots.Identity{}, false
+	}
+	return identity, true
 }
 
 type messageResponse struct {
@@ -166,17 +174,9 @@ func decodeMessage(w http.ResponseWriter, r *http.Request) (messages.CreateReque
 		botError(w, status, code)
 		return in, false
 	}
-	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
-		return fail(400, "INVALID_REQUEST")
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
-	if err != nil {
-		var size *http.MaxBytesError
-		if errors.As(err, &size) {
-			return fail(413, "PAYLOAD_TOO_LARGE")
-		}
-		return fail(400, "INVALID_REQUEST")
+	raw, ok := readMessageBody(w, r)
+	if !ok {
+		return in, false
 	}
 	// encoding/json 会替换非法 UTF-8；必须在解析前拒绝，避免摘要悄悄改变正文。
 	if !utf8.Valid(raw) || !messageKeys(raw, "format", "text", "attachments", "reply_to_message_id", "buttons") {
@@ -206,8 +206,35 @@ func decodeMessage(w http.ResponseWriter, r *http.Request) (messages.CreateReque
 	return in, true
 }
 
+func readMessageBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		botError(w, 400, "INVALID_REQUEST")
+		return nil, false
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+	if err != nil {
+		var size *http.MaxBytesError
+		if errors.As(err, &size) {
+			botError(w, 413, "PAYLOAD_TOO_LARGE")
+		} else {
+			botError(w, 400, "INVALID_REQUEST")
+		}
+		return nil, false
+	}
+	return raw, true
+}
+
 // 逐个属性检查精确名称及嵌套 schema，拒绝大小写别名与被重复键覆盖的未知输入。
 func messageKeys(raw json.RawMessage, allowed ...string) bool {
+	return exactMessageKeys(raw, false, allowed...)
+}
+
+func exactMessageKeys(raw json.RawMessage, rejectDuplicates bool, allowed ...string) bool {
+	var seen map[string]bool
+	if rejectDuplicates {
+		seen = make(map[string]bool)
+	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	token, err := d.Token()
 	if err != nil || token != json.Delim('{') {
@@ -228,8 +255,11 @@ func messageKeys(raw json.RawMessage, allowed ...string) bool {
 				found = true
 			}
 		}
-		if !found {
+		if !found || (rejectDuplicates && seen[name]) {
 			return false
+		}
+		if rejectDuplicates {
+			seen[name] = true
 		}
 		var value json.RawMessage
 		if d.Decode(&value) != nil {
@@ -242,7 +272,7 @@ func messageKeys(raw json.RawMessage, allowed ...string) bool {
 				return false
 			}
 			for _, item := range items {
-				if !messageKeys(item, "id", "kind") {
+				if !exactMessageKeys(item, rejectDuplicates, "id", "kind") {
 					return false
 				}
 			}
@@ -253,7 +283,7 @@ func messageKeys(raw json.RawMessage, allowed ...string) bool {
 			}
 			for _, row := range rows {
 				for _, item := range row {
-					if !messageKeys(item, "id", "label", "url", "callback_data") {
+					if !exactMessageKeys(item, rejectDuplicates, "id", "label", "url", "callback_data") {
 						return false
 					}
 				}

@@ -174,23 +174,26 @@ func authenticationDependencies(ctx context.Context, path, externalOrigin string
 	}
 	sessions := auth.NewSessionStore(store)
 	security := auth.NewRequestSecurity(sessions, policy)
+	botRepo := bots.New(store)
+	messageRepo := messages.NewWithFirstCreate(store, func(ctx context.Context, tx *sql.Tx, created messages.Created) error {
+		event := push.SyncEvent{MessageID: created.Message.ID, BotID: created.Message.BotID, BotSeq: created.Message.BotSeq, TargetChangeSeq: int64(created.LastChangeSeq), CreatedAt: created.Message.CreatedAt}
+		if err := push.EnqueueSyncTx(ctx, tx, event); err != nil {
+			return err
+		}
+		// 仅 Bot API 的首次创建在同一消息事务内生成 Alert。
+		if created.Message.Sender == messages.Application {
+			return push.EnqueueAlertTx(ctx, tx, event)
+		}
+		return nil
+	})
 	return store, &managementHandlers{
 		Handler:         auth.NewHandler(store, sessions, policy),
 		InstanceHandler: httpapi.NewInstanceHandler(store),
-		BotHandler:      httpapi.NewBotHandler(bots.New(store), botAuthorization(sessions, security)),
+		BotHandler:      httpapi.NewBotHandler(botRepo, botAuthorization(sessions, security)),
 		// 未装配已核平台资格时仅拒vendor激活；FCM/none偏好与两通道登记仍独立可用。
-		DeviceHandler: devices.NewHandlerWithPush(sessions, security, devices.NewPushRepository(store, sessions, nil)),
-		MessageHandler: httpapi.NewMessageHandler(bots.New(store), messages.NewWithFirstCreate(store, func(ctx context.Context, tx *sql.Tx, created messages.Created) error {
-			event := push.SyncEvent{MessageID: created.Message.ID, BotID: created.Message.BotID, BotSeq: created.Message.BotSeq, TargetChangeSeq: int64(created.LastChangeSeq), CreatedAt: created.Message.CreatedAt}
-			if err := push.EnqueueSyncTx(ctx, tx, event); err != nil {
-				return err
-			}
-			// 仅 Bot API 的首次创建在同一消息事务内生成 Alert。
-			if created.Message.Sender == messages.Application {
-				return push.EnqueueAlertTx(ctx, tx, event)
-			}
-			return nil
-		}), clientMessageAuthorization(sessions, security)),
+		DeviceHandler:       devices.NewHandlerWithPush(sessions, security, devices.NewPushRepository(store, sessions, nil)),
+		MessageHandler:      httpapi.NewMessageHandler(botRepo, messageRepo, clientMessageAuthorization(sessions, security)),
+		MessageEditHandler:  httpapi.NewMessageEditHandler(botRepo, messageRepo, store.Write),
 		ReadHandler:         httpapi.NewReadHandler(clientMessageAuthorization(sessions, security)),
 		attachmentAuthorize: clientMessageAuthorization(sessions, security),
 	}, nil
@@ -255,6 +258,7 @@ type managementHandlers struct {
 	*httpapi.InstanceHandler
 	*httpapi.BotHandler
 	*httpapi.MessageHandler
+	*httpapi.MessageEditHandler
 	*httpapi.ReadHandler
 	*httpapi.AttachmentHandler
 	attachmentAuthorize httpapi.BotAuthorize

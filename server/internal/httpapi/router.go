@@ -30,6 +30,10 @@ type MessageHandlers interface {
 	CreateBotMessage(http.ResponseWriter, *http.Request)
 }
 
+type BotMessageEditHandlers interface {
+	EditBotMessage(http.ResponseWriter, *http.Request)
+}
+
 type ClientMessageHandlers interface {
 	CreateClientMessage(http.ResponseWriter, *http.Request)
 }
@@ -72,6 +76,9 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 		}
 		if m, ok := a.(MessageHandlers); ok {
 			mux.HandleFunc("POST /api/v1/bot/messages", m.CreateBotMessage)
+		}
+		if m, ok := a.(BotMessageEditHandlers); ok {
+			mux.HandleFunc("PATCH /api/v1/bot/messages/{id}", m.EditBotMessage)
 		}
 		if m, ok := a.(ClientMessageHandlers); ok {
 			mux.HandleFunc("POST /api/v1/client/bots/{id}/messages", m.CreateClientMessage)
