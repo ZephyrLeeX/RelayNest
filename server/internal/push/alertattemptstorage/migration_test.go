@@ -110,7 +110,7 @@ func TestEveryHistoricalLedgerUpgrade(t *testing.T) {
 				if e := tx.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&n); e != nil {
 					return e
 				}
-				if n != 17 {
+				if n != 18 {
 					return fmt.Errorf("ledger count %d", n)
 				}
 				for version, checksum := range checks {
