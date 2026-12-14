@@ -44,7 +44,7 @@ type pending struct {
 	version, attempt, generation, enqueue int64
 }
 
-// ClaimPendingTx 只领取本 Bot 的到期管理员消息事件。调用方必须传播错误，
+// ClaimPendingTx 只领取本 Bot 的到期管理员消息与按钮回调事件。调用方必须传播错误，
 // 并在外层写事务实际提交后才发布候选及租约令牌。
 func ClaimPendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, consumer string, limit int, now time.Time) ([]Claimed, error) {
 	now = now.UTC()
@@ -90,14 +90,19 @@ func ClaimPendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, con
 	return candidates, nil
 }
 
-func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, now time.Time) ([]pending, error) {
-	// 旧 RFC3339Nano 写入省略尾零和整秒小数。比较前补齐九位，保留同秒精度及旧数据原值。
-	rows, err := tx.QueryContext(ctx, `SELECT delivery_id,event_id,payload_json,state_version,attempt,retry_generation,enqueue_seq,next_attempt_at
-        FROM deliveries WHERE bot_id=? AND state='pending'
+// 左连接保留缺失交互记录的坏行，防止跳过队首；按事件主键查找，不读取编辑后的消息。
+const pendingQuery = `SELECT d.delivery_id,d.event_id,d.payload_json,d.state_version,d.attempt,d.retry_generation,d.enqueue_seq,d.next_attempt_at,
+        e.bot_id,e.message_id,e.message_revision,e.button_id,e.callback_data,e.administrator_id,e.device_id,e.created_at
+        FROM deliveries d LEFT JOIN interaction_events e ON e.event_id=d.event_id
+        WHERE d.bot_id=? AND d.state='pending'
         AND substr(next_attempt_at,1,19)||'.'||substr(
             CASE WHEN substr(next_attempt_at,20,1)='.' THEN substr(next_attempt_at,21,length(next_attempt_at)-21) ELSE '' END
             || '000000000',1,9)||'Z' <= ?
-        ORDER BY enqueue_seq,delivery_id LIMIT ?`, botID, now.Format(fixedUTC), limit)
+        ORDER BY enqueue_seq,delivery_id LIMIT ?`
+
+func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, now time.Time) ([]pending, error) {
+	// 旧 RFC3339Nano 写入省略尾零和整秒小数。比较前补齐九位，保留同秒精度及旧数据原值。
+	rows, err := tx.QueryContext(ctx, pendingQuery, botID, now.Format(fixedUTC), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +111,9 @@ func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, n
 	for rows.Next() {
 		var j pending
 		var payload, due any
-		if err := rows.Scan(&j.id, &j.eventID, &payload, &j.version, &j.attempt, &j.generation, &j.enqueue, &due); err != nil {
+		var e interaction
+		if err := rows.Scan(&j.id, &j.eventID, &payload, &j.version, &j.attempt, &j.generation, &j.enqueue, &due,
+			&e.botID, &e.messageID, &e.revision, &e.buttonID, &e.data, &e.adminID, &e.deviceID, &e.createdAt); err != nil {
 			return nil, err
 		}
 		text, textOK := payload.(string)
@@ -116,7 +123,7 @@ func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, n
 			dueText != dueTime.UTC().Format(time.RFC3339Nano) || dueTime.After(now) ||
 			!idempotency.ValidKey(j.id) || !idempotency.ValidKey(j.eventID) ||
 			j.version < 1 || j.version == math.MaxInt64 || j.attempt < 0 || j.attempt >= attemptLimit || j.generation < 0 || j.enqueue < 1 ||
-			!validEvent(text, botID) {
+			!validEvent(text, botID, e) {
 			return nil, ErrUnavailable
 		}
 		j.payload = text
@@ -126,20 +133,6 @@ func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, n
 		return nil, err
 	}
 	return out, rows.Close()
-}
-
-func validEvent(payload, botID string) bool {
-	var event struct {
-		Type    string
-		Message struct {
-			ID     string
-			BotID  string `json:"bot_id"`
-			Sender string
-		}
-	}
-	return utf8.ValidString(payload) && json.Unmarshal([]byte(payload), &event) == nil &&
-		event.Type == "message.created" && idempotency.ValidKey(event.Message.ID) &&
-		event.Message.BotID == botID && event.Message.Sender == "administrator"
 }
 
 func leasePendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, consumer string, job pending, now, until time.Time) (Claimed, error) {
