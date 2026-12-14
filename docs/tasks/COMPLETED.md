@@ -28,6 +28,27 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be04-edit-http"></a>
+
+### BE-04-02 应用消息 CAS 编辑与 BE-04-02-EDIT-HTTP
+
+- 2026-12-14，P05-04 既定编辑范围 `done`。依赖[历史、回复与已读](#g5-be04-compose)、[文本与按钮 CAS](#g5-be04-cas-text-buttons-storage)、[当前回复](#g5-be04-current-reply-storage)及[附件替换与幂等回执](#g5-be04-edit-idempotent-attachments)。独立父验收 `/root/acceptance` 核查组合测试和原门槛通过。
+- `PATCH /api/v1/bot/messages/{id}` 限启用并有 send 能力的 Bot 编辑自身 application 消息。正文、按钮、当前回复和当前附件完整替换，省略即清空。原始回复、创建时间、bot_seq、已读与原 Sync／Alert 快照保留。当前身份复核后先恢复原幂等回执，再对新编辑比较 revision，原子提交业务状态与变更。真实 HTTPS、SQLite 和附件卷覆盖 Android／Webhook 拒绝、跨 Bot 与管理员目标隔离、旧版本冲突、双 Store 竞争、SQL／COMMIT／取消回滚、凭据轮换及重启恢复。
+- 实施 `/root/planner` 的 `01fd2f67fcd2d73d5700210b5e531b7ceb2dd9ee` 经 A01 `/root/c_integrator` 复现 `BE04-EDIT-HTTP-A01-01`，整数等值写法 1.0 和 1e0 被误拒。F01 `/root/push_plan` 的 `adfd4c9f6df6a7332732e66fc48e46ec75b9e2ae` 通过原始 TLS 反证和 int64 边界回归。A02 `/root/review_dec14` PASS，编号 CLOSED。I01 `/root/integration_dec14` 从 `7bb98e93a7851fcbf2890194799f7e9601d3b86b` 依次接入 `311094387364ab3c73b6698f96f71e0405327d67`、`de857e88d7eb3936e31c91761a61e9a97b13a670`，该候选新跑定向普通与 Race 各 5 个顶层、44 个测试身份通过。
+- 业务回调、投递所需的附件和父消息保护分别留 BE-04-05、BE-05-02。初次测试夹具的 Sync 锚点预期错误及修正记录保留。最终组合验证见下项。
+
+<a id="g5-be06-pending-lease"></a>
+
+### BE-06-01-PENDING-LEASE 管理员消息原子领取仓储
+
+- 2026-12-14 有限子项 `done`。新增 `0017_delivery_pending_leases.sql`，原 0001–0016 原文保留。重建投递表并恢复旧数据、快照约束、外键与 Bot 删除回执墓碑触发器。可信事务复核 Bot receive 能力与代次，按 FIFO 发放 120 秒租约，保存摘要，提交后返回不可变事件。两个 Store 竞争、纳秒到期边界与回滚均已验证。
+- 实施 `/root/contract` 的 `d21b44058e76e591214c86541a5345bc8e52d9b8` 经 A01 `/root/planner` 发现 `F-A01-01`。F01 `/root/e_integrator` 在 `8c8ac960fe7f2ea42b8933cc58d856f5019df5fa` 修正 0017 索引。A02 `/root/review_dec14` 独立 SQLite 复核 PASS，编号 CLOSED。5 万条记录首条未来 1ns 时，LIMIT 1 从 1,175,064 降至 97 个虚拟机步骤，无临时排序。密集未来记录仍可能增加遍历成本。
+- I01 `/root/integration_dec14` 从上述 PATCH 候选接入 `ffc97f809d266288c916be377b668ba26e74121b`、`bf94c5b08a3597d1b66266dc5f81380a86a20ed9`。四个补丁与源逐份相同。公开领取、Long Polling、超时回收、ACK、续约、回调与队列生命周期留父项及后续条目。
+
+- 2026-12-14 最终组合新跑 Go 1.27.3、CGO_ENABLED=1，普通和 Race 各通过 21 个测试包、579 个顶层及 2,660 个子测试，迁移包无测试文件。依赖校验、vet、build、gofmt、diff、受测输入前后同值通过。按 Web 同树及三件哈希复用锁版真实 embed。12 月 12 日修复树上的 PATCH 包级 Race 中断，租约包级普通未取得退出码，均保留原件，以本次完整组合为准。
+- 本地证据目录 `/home/lijx/.codex/visualizations/2026/12/10/01a25f0d-c9de-7461-bf91-360717688212/backend-evidence`，含 B2b、F 各阶段原件、`dec14-review` 与 `dec14-I01`。最终集成清单 SHA256 为 `1cf1bea032c052260aabfa5d28dab1555268bd0e3c531c87e761fef662b36a9f`。工作树保留，代码路径、Go 窗口和根 index 均释放。
+
+
 <a id="g5-be07-change-log-floor"></a>
 
 ### BE-07-02-CHANGE-LOG-FLOOR 变更日志过期前缀与原子 floor

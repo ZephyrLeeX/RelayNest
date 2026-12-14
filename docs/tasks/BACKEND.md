@@ -1,11 +1,12 @@
 # Go 后端剩余任务
 
-## 2026-12-10 后端续接
+## 2026-12-14 后端恢复入口
 
-- 恢复基线 `resume/backend-20261026@acd18687ec7c760da5e155d69ff2fe79d4e75a74`。四组归档成果的九个提交已正常快进至 `origin/resume/backend-20261026`，并以 `git ls-remote` 核实远端完整 SHA 与恢复基线相同。恢复时根及 11 个已登记的历史 worktree 均干净。本地远端跟踪引用仍为 `0512e34`，因为推送进程无 `.git` 写权。
-- 共享 Go 窗口采用本轮证据目录 `backend-evidence/go.advisory-lock`；根 index 和迁移编号按任务独占。历史全量结果仅按适用输入复用。
+已确认 GitHub 检查点 `7bb98e93a7851fcbf2890194799f7e9601d3b86b`。后续正式应用消息 PATCH 和投递租约仓储已在 `resume/backend-20261026@bf94c5b08a3597d1b66266dc5f81380a86a20ed9` 通过全服普通与 Race。迁移 0017 已占用。实现、复审、集成及测试证据已归档至 [COMPLETED](COMPLETED.md#g5-be04-edit-http)。工作树保留，根 index、产品路径与 Go 窗口已释放。
 
-## 当前权威恢复入口：Debian → Arch Linux（2026-11-18）
+后续按 BE-04-05 验证独立回调事件与投递，接续 BE-05-02 的附件保护和 BE-06-01 的公开领取及等待。BE-10-02 仍需真实清理组合。下方日期较早的恢复指引仅供追溯。
+
+## 历史恢复入口：Debian → Arch Linux（2026-11-18）
 
 Arch 工作区已恢复并通过下述环境检查。任务状态仍由本文件条目与 [COMPLETED](COMPLETED.md) 唯一维护。2026-10-26／27 环境记录及其中恢复命令保留为历史。
 
@@ -230,33 +231,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 <a id="be-04-02"></a>
 
-### BE-04-02 应用消息 CAS 编辑
-
-- 2026-12-10 用户确认沿用冻结 OpenAPI 的 `reply_to` 完整替换语义，当前回复关系可清除和替换，保持原始回复快照不可变。完整 HTTP 还需结合编辑幂等、附件替换与权限规则验收。先规划当前回复关系仓储子项，原下方待决描述属于历史检查点。
-
-- 证据与交接：[BE-04-01 既定后端组合](COMPLETED.md#g5-be04-compose)及 [CAS-TEXT-BUTTONS-STORAGE](#be-04-02-cas-text-buttons-storage) 已归档。完整 HTTP 还需编辑幂等和附件关联组合，当前回复仓储见下方子项。
-
-- 旧ID：`P05-04`；类型：有限 leaf；状态：`todo`（父依赖已满足，完整编辑HTTP语义未闭环，非ready）。
-- 依赖：[已完成BE-04-01既定后端父组合](COMPLETED.md#g5-be04-compose)。
-- 允许范围：`server/internal/messages/**`、`server/migrations/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-目标：只允许应用编辑自身应用消息；保原bot_seq/创建时间/已读语义，revision CAS；正文/按钮与changes同事务，附件引用在BE-05-02组合。Android及Webhook不可编辑。
-
-验收：旧revision冲突。；Android及Webhook不可编辑。；文本/按钮与变更同事务；附件引用集成由 P05-06 收口验收。 运行上述允许包的共同检查。
-
 <a id="be-04-02-cas-text-buttons-storage"></a>
 
-已完成有限子叶：[可信Tx文本／按钮CAS完整source／两轮编号修复／最终A03及准确I01证据](COMPLETED.md#g5-be04-cas-text-buttons-storage)。只保留稳定链接，不代完整BE-04-02公开HTTP、reply语义或附件／callback范围。
-
-已完成[当前回复关系与消息 CAS](COMPLETED.md#g5-be04-current-reply-storage)。0016 已占用。
-
-已完成[编辑幂等与当前附件关系](COMPLETED.md#g5-be04-edit-idempotent-attachments)。
-
-#### BE-04-02-EDIT-HTTP 正式应用消息编辑入口
-
-- 2026-12-12 `todo → ready → running`，Planner／实施 `/root/planner`，基线 `af7aeb0d7bf93cf2222474d6879cd9fd9ea4eee6`。仅 `server/internal/httpapi/{message_edit.go,messages.go,router.go}`、`server/cmd/relaynest/{main.go,message_edit_test.go}` 和新增 HTTP 测试，无迁移。
-- 依赖已集成的当前回复、编辑幂等与附件 CAS。接冻结 `PATCH /api/v1/bot/messages/{id}`，交付真实 Bot 认证、完整替换、幂等、资源隔离及 HTTPS／SQLite 故障与竞争验收。回调与投递附件保护保留在各自父项。
+已完成 [BE-04-02 应用消息 CAS 编辑与正式 PATCH](COMPLETED.md#g5-be04-edit-http)。[文本与按钮](COMPLETED.md#g5-be04-cas-text-buttons-storage)、[当前回复](COMPLETED.md#g5-be04-current-reply-storage)、[幂等与当前附件](COMPLETED.md#g5-be04-edit-idempotent-attachments) 已分别验收。
 
 <a id="be-04-03"></a>
 
@@ -374,14 +351,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-01 原子领取与 Long Polling
 
-#### BE-06-01-PENDING-LEASE 管理员消息的原子领取仓储
+已完成[管理员消息的原子领取仓储](COMPLETED.md#g5-be06-pending-lease)。公开领取、Long Polling、唤醒后复核、断链回收和回调事件组合仍待验收。
 
-- 2026-12-12 `todo → ready → running`。Planner `/root/planner`，契约复核及实施 `/root/contract`，固定基线 `af7aeb0d7bf93cf2222474d6879cd9fd9ea4eee6`。已核 root 和其他工作树，无 0017 冲突，本项独占该迁移、`server/internal/delivery` 的新领取文件及七处迁移计数测试。
-- 消费真实管理员消息入队、Bot receive 授权和 `changes`。只交付已有管理员消息的可信原子 pending→leased 内核及旧库升级，冻结 120 秒、FIFO、提交前重验及不可变载荷。完整 HTTP、Long Polling、租约回收／ACK、回调、投递附件保护及生命周期集成继续由父项验收。
-
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P06-01`；类型：有限 leaf；状态：未开始。
+- 旧ID：`P06-01`；状态：`running`（有限仓储已完成，完整领取依赖回调事件）。
 - 依赖：`BE-04-02`、`BE-04-05`。
 - 允许范围：`server/internal/delivery/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
