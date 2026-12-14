@@ -28,6 +28,28 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-be04-callback"></a>
+
+### BE-04-05 按钮回调独立事件与投递
+
+- 2026-12-14 P05-11 `done`。BE-04-02 后由 `/root/planner` 拆分[回调仓储](#g5-callback-storage)、[混合领取](#g5-mixed-claim)及正式入口。HTTP `/root/http` 从 `b7d6607` 提交 `4291ef43c498513786cb9fd38595b723f3872529`，httpapi 和 cmd 普通及 Race 通过。会话中断未获首轮结论，恢复后 `/root/http_review` A01 固定同一提交独审 PASS，定向 Race、vet、fmt 和 diff 通过。
+- I01 及父验收 `/root/combine` 从 `fc86c4d64895235a255a4af8ad38b05029bf983e` 接入 `97776451512cee79cc6f30d1d98616ee3422e8af`，五文件补丁一致。Go 1.27.3、CGO、重新锁版构建的真实 embed 三件同值，Callback／ClaimMixed 定向普通和 Race、分批全服普通 21 包通过，迁移包无测试，vet、build、fmt 和 diff 通过。该组合未单跑全服 Race。
+- 真实 Android HTTPS 和 SQLite 校验同一事务内会话、设备、实例与 Bot 权限，旧版本或失效按钮 409 BUTTON_STALE。同键重试恢复原回执，新键独立投递，不产生可见消息。编辑与重启后混合领取仍保留原始参数。用户确认回调保护的父附件不额外授予下载权。公开领取及超时恢复仍由 BE-06-01 验收。
+
+<a id="g5-mixed-claim"></a>
+
+### BE-06-01-CALLBACK-CLAIM 混合领取
+
+- 2026-12-14 `done`。实施 `/root/mixed`、A01 `/root/audit` PASS、I01 `/root/integrator` 从回调仓储 `b7d6607` 快进至受审 `fc86c4d64895235a255a4af8ad38b05029bf983e`。delivery/claim.go 用一次左连接，event_callback.go 核对同域交互快照。真实双 Store 竞争、编辑重启、特殊字符与 14 类损坏回滚。I01 重跑 delivery 普通和 Race、vet、fmt、diff 和真实 embed 通过。
+- A01 独立运行 SQLite 3.53.1、0001–0018 和实际查询。5 万条交替入队、首条晚 1ns，LIMIT 1／100 分别 109／4107 步，无临时排序。前 49,999 条未到期时 LIMIT 1 仍需 1,000,056 步。仅 SQL，不含 Go 解码及写租约。公开领取及超时恢复留父项。
+
+<a id="g5-callback-storage"></a>
+
+### BE-04-05-CALLBACK-STORAGE 按钮回调事务仓储
+
+- 2026-12-14 `done`。Planner 核对 39 个 ref 对象和 33 树后分配 0018。实施 `/root/callback`、A01 `/root/audit` PASS、I01 `/root/integrator` 从 `27463924db42f4324fee905ae68e5a38f94a9e8d` 快进至同一受审提交 `b7d6607aa3495ba1ec7b4dac8f8949fc9feec5c9`。新增 0018、messages/callback 仓储与测试，七处仅更新迁移数。保存管理员公开 UUID、来源设备、独立事件、投递与父消息和点击时附件保护，不增加下载权。
+- 真实授权、跨设备重放、双 Store 编辑竞态、SQL／COMMIT／取消、重启与旧库恢复通过。首次测试循环导入已转外部测试包，原日志曾存 `/tmp/rn-cb-dec14/`，会话恢复时该临时目录已不存在。A01 另验 4096 字节含 NUL 中文参数、租用后编辑及保护。I01 同树 Go 1.27.3、CGO、真实 embed 新跑 11 包普通、Race、vet、fmt 和 diff 通过，server 树 `80a2eb3acc8cb5c05f492a5034da10421c683df7`。混合领取与公开 HTTP 分项验收。
+
 <a id="g5-be04-edit-http"></a>
 
 ### BE-04-02 应用消息 CAS 编辑与 BE-04-02-EDIT-HTTP

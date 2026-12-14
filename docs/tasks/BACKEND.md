@@ -2,9 +2,7 @@
 
 ## 2026-12-14 后端恢复入口
 
-已确认 GitHub 检查点 `7bb98e93a7851fcbf2890194799f7e9601d3b86b`。后续正式应用消息 PATCH 和投递租约仓储已在 `resume/backend-20261026@bf94c5b08a3597d1b66266dc5f81380a86a20ed9` 通过全服普通与 Race。迁移 0017 已占用。实现、复审、集成及测试证据已归档至 [COMPLETED](COMPLETED.md#g5-be04-edit-http)。工作树保留，根 index、产品路径与 Go 窗口已释放。
-
-后续按 BE-04-05 验证独立回调事件与投递，接续 BE-05-02 的附件保护和 BE-06-01 的公开领取及等待。BE-10-02 仍需真实清理组合。下方日期较早的恢复指引仅供追溯。
+本轮由 GitHub `27463924` 接续，正式 [BE-04-05 回调](COMPLETED.md#g5-be04-callback)及[两类事件混合领取](COMPLETED.md#g5-mixed-claim)已在 `97776451512cee79cc6f30d1d98616ee3422e8af` 完成组合验收。0018 已占用。接续 BE-05-02 的附件保护和 BE-06-01 的公开领取及等待。BE-10-02 仍需真实清理组合。下方日期较早的恢复指引仅供追溯。
 
 ## 历史恢复入口：Debian → Arch Linux（2026-11-18）
 
@@ -269,16 +267,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-04-05 按钮回调独立事件与投递
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P05-11`；类型：有限 leaf；状态：未开始。
-- 依赖：`BE-04-02`。
-- 允许范围：`server/internal/messages/callback*`、`server/internal/delivery/event*`、`server/migrations/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-目标：callback为独立持久快照/事件/投递，父消息和按钮版本校验；编辑不改已提交callback快照。旧版本/失效按钮409 BUTTON_STALE，callback_data原样；一次点击网络重试复用键，再次点击是新事件。
-
-验收：旧版本/失效按钮409。；callback_data原样。；重复点击网络重试复用键。 运行上述允许包的共同检查。
+已完成 [P05-11 回调仓储、混合领取与 Android HTTP 组合](COMPLETED.md#g5-be04-callback)。Bot 公开领取和超时恢复由 BE-06-01 验收。
 
 ## BE-05 附件完整生命周期
 
@@ -303,6 +292,8 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 <a id="be-05-02"></a>
 
 ### BE-05-02 附件关联权限与保护引用
+
+- 2026-12-14 用户确认，点击时该版父消息的附件仅作内部保护。领取回调本身不额外授予下载权，普通消息事件按已领取快照授权。BE-05-03 下载入口沿用本边界。
 
 - 完成追加依赖（不改变上述开工依赖）：[已完成 BE-01 现有后端父范围](COMPLETED.md#g5-be01)；基础准备可先进行，真实全范围收口必须满足。
 
@@ -353,7 +344,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 已完成[管理员消息的原子领取仓储](COMPLETED.md#g5-be06-pending-lease)。公开领取、Long Polling、唤醒后复核、断链回收和回调事件组合仍待验收。
 
-- 旧ID：`P06-01`；状态：`running`（有限仓储已完成，完整领取依赖回调事件）。
+2026-12-14 [回调与消息混合领取](COMPLETED.md#g5-mixed-claim)已集成，回调父项已完成，断链与重启重领须用真实超时转换验收。
+
+- 旧ID：`P06-01`；状态：`running`（有限仓储已完成，公开领取与等待尚未完成）。
 - 依赖：`BE-04-02`、`BE-04-05`。
 - 允许范围：`server/internal/delivery/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -413,7 +406,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-07-01 普通历史清理与投递保护
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
+- 2026-12-14 复评，投递侧等待 ACK 与失败恢复，附件侧等待保护、下载及孤儿回收。已归档的[推送生命周期观察](COMPLETED.md#g5-be10-push-source-read-lifecycle)使用 SQL 夹具制造源缺失，后续需以本项真实清理入口复验。
 
 - 旧ID：`P06-05`；类型：有限 leaf；状态：未开始。
 - 依赖：`BE-06-03`、`BE-05-04`。
