@@ -43,6 +43,10 @@ type ClientHistoryHandlers interface {
 	GetClientMessage(http.ResponseWriter, *http.Request)
 }
 
+type ClientCallbackHandlers interface {
+	CreateCallback(http.ResponseWriter, *http.Request)
+}
+
 type ClientReadHandlers interface {
 	UpdateClientRead(http.ResponseWriter, *http.Request)
 }
@@ -86,6 +90,9 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 		if history, ok := a.(ClientHistoryHandlers); ok {
 			mux.HandleFunc("GET /api/v1/client/bots/{id}/messages", history.ListClientMessages)
 			mux.HandleFunc("GET /api/v1/client/messages/{id}", history.GetClientMessage)
+		}
+		if c, ok := a.(ClientCallbackHandlers); ok {
+			mux.HandleFunc("POST /api/v1/client/bots/{id}/callbacks", c.CreateCallback)
 		}
 		if read, ok := a.(ClientReadHandlers); ok {
 			mux.HandleFunc("PUT /api/v1/client/bots/{id}/read", read.UpdateClientRead)

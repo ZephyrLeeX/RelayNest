@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,8 +20,10 @@ import (
 // BotAccess 的闭包绑定本次真实管理员身份；依赖方向保持 auth -> httpapi。
 // 写闭包必须调用 WithAuthorizedWrite，读闭包必须调用 WithAuthorizedRead。
 type BotAccess struct {
-	Read         bots.ReadFunc
-	Write        bots.WriteFunc
+	Read  bots.ReadFunc
+	Write bots.WriteFunc
+	// Android 写事务内部才提供发起本次请求的会话 ID。
+	WriteAndroid func(context.Context, func(*sql.Tx, string) error) error
 	SessionError func(http.ResponseWriter, error)
 }
 type BotAuthorize func(http.ResponseWriter, *http.Request, bool) (BotAccess, bool)

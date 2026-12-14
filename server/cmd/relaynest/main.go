@@ -223,6 +223,10 @@ func clientMessageAuthorization(sessions *auth.SessionStore, security *auth.Requ
 			return err
 		}, Write: func(ctx context.Context, fn func(*sql.Tx) error) error {
 			return sessions.WithAuthorizedWrite(ctx, actor, fn)
+		}, WriteAndroid: func(ctx context.Context, fn func(*sql.Tx, string) error) error {
+			return sessions.WithAuthorizedWrite(ctx, actor, func(tx *sql.Tx) error {
+				return fn(tx, actor.Session.ID)
+			})
 		}, SessionError: auth.WriteSessionErrorRequired}, true
 	}
 }
