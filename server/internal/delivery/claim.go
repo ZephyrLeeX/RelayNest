@@ -40,7 +40,7 @@ type Claimed struct {
 }
 
 type pending struct {
-	id, eventID, payload                  string
+	id, eventID, payload, state           string
 	version, attempt, generation, enqueue int64
 }
 
@@ -57,17 +57,21 @@ func ClaimPendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, con
 	if err := bots.AuthorizeTx(ctx, tx, identity, botID, bots.Claim); err != nil {
 		return nil, err
 	}
+	var before int64
+	if err := tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&before); err != nil {
+		return nil, err
+	}
+	expired, err := expireLeasesTx(ctx, tx, identity, now)
+	if err != nil {
+		return nil, err
+	}
 	jobs, err := selectPendingTx(ctx, tx, botID, limit, now)
 	if err != nil {
 		return nil, err
 	}
 	candidates := make([]Claimed, 0, len(jobs))
-	if len(jobs) == 0 {
+	if len(jobs) == 0 && expired == 0 {
 		return candidates, nil
-	}
-	var before int64
-	if err := tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&before); err != nil {
-		return nil, err
 	}
 	for _, job := range jobs {
 		candidate, err := leasePendingTx(ctx, tx, identity, consumer, job, now, until)
@@ -84,25 +88,18 @@ func ClaimPendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, con
 	if err := tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&after); err != nil {
 		return nil, err
 	}
-	if after-before != int64(len(jobs))*2 {
+	if after-before != int64(len(jobs)+expired)*2 {
 		return nil, ErrUnavailable
 	}
 	return candidates, nil
 }
 
-// 左连接保留缺失交互记录的坏行，防止跳过队首；按事件主键查找，不读取编辑后的消息。
-const pendingQuery = `SELECT d.delivery_id,d.event_id,d.payload_json,d.state_version,d.attempt,d.retry_generation,d.enqueue_seq,d.next_attempt_at,
-        e.bot_id,e.message_id,e.message_revision,e.button_id,e.callback_data,e.administrator_id,e.device_id,e.created_at
-        FROM deliveries d LEFT JOIN interaction_events e ON e.event_id=d.event_id
-        WHERE d.bot_id=? AND d.state='pending'
-        AND substr(next_attempt_at,1,19)||'.'||substr(
-            CASE WHEN substr(next_attempt_at,20,1)='.' THEN substr(next_attempt_at,21,length(next_attempt_at)-21) ELSE '' END
-            || '000000000',1,9)||'Z' <= ?
-        ORDER BY enqueue_seq,delivery_id LIMIT ?`
-
 func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, now time.Time) ([]pending, error) {
-	// 旧 RFC3339Nano 写入省略尾零和整秒小数。比较前补齐九位，保留同秒精度及旧数据原值。
-	rows, err := tx.QueryContext(ctx, pendingQuery, botID, now.Format(fixedUTC), limit)
+	query, err := dueQuery(ctx, tx, botID, now.Format(fixedUTC))
+	if err != nil || query == "" {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, query, botID, now.Format(fixedUTC), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +109,7 @@ func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, n
 		var j pending
 		var payload, due any
 		var e interaction
-		if err := rows.Scan(&j.id, &j.eventID, &payload, &j.version, &j.attempt, &j.generation, &j.enqueue, &due,
+		if err := rows.Scan(&j.id, &j.eventID, &payload, &j.version, &j.attempt, &j.generation, &j.enqueue, &due, &j.state,
 			&e.botID, &e.messageID, &e.revision, &e.buttonID, &e.data, &e.adminID, &e.deviceID, &e.createdAt); err != nil {
 			return nil, err
 		}
@@ -123,7 +120,7 @@ func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, n
 			dueText != dueTime.UTC().Format(time.RFC3339Nano) || dueTime.After(now) ||
 			!idempotency.ValidKey(j.id) || !idempotency.ValidKey(j.eventID) ||
 			j.version < 1 || j.version == math.MaxInt64 || j.attempt < 0 || j.attempt >= attemptLimit || j.generation < 0 || j.enqueue < 1 ||
-			!validEvent(text, botID, e) {
+			(j.state == "retry_wait" && j.attempt == 0) || !validEvent(text, botID, e) {
 			return nil, ErrUnavailable
 		}
 		j.payload = text
@@ -145,32 +142,39 @@ func leasePendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, con
 	botID := identity.BotID()
 	result, err := tx.ExecContext(ctx, `UPDATE deliveries SET state='leased',state_version=state_version+1,
       lease_consumer_id=?,lease_token_hash=?,lease_started_at=?,lease_until=?,lease_credential_generation=?
-      WHERE delivery_id=? AND bot_id=? AND state='pending' AND state_version=?`,
-		consumer, digest[:], now.Format(fixedUTC), until.Format(fixedUTC), identity.Generation(), job.id, botID, job.version)
+      WHERE delivery_id=? AND bot_id=? AND state=? AND state_version=?`,
+		consumer, digest[:], now.Format(fixedUTC), until.Format(fixedUTC), identity.Generation(), job.id, botID, job.state, job.version)
 	if err != nil {
 		return Claimed{}, err
 	}
 	if n, err := result.RowsAffected(); err != nil || n != 1 {
 		return Claimed{}, ErrUnavailable
 	}
-	seq, err := changes.Append(ctx, tx, changes.Metadata{Type: changes.DeliveryUpsert, EntityID: job.id,
-		Revision: job.version + 1, BotID: &botID, CreatedAt: now})
-	if err != nil {
+	if err := appendDeliveryChange(ctx, tx, botID, job.id, job.version+1, now); err != nil {
 		return Claimed{}, err
+	}
+	// attempt 是已消耗次数，只有后续实际租约超时才增加持久值。
+	return Claimed{DeliveryID: job.id, EventID: job.eventID, Attempt: job.attempt + 1,
+		RetryGeneration: changes.Sequence(job.generation), LeaseToken: token, LeaseUntil: until, Event: json.RawMessage(job.payload)}, nil
+}
+
+func appendDeliveryChange(ctx context.Context, tx *sql.Tx, botID, id string, revision int64, now time.Time) error {
+	seq, err := changes.Append(ctx, tx, changes.Metadata{Type: changes.DeliveryUpsert, EntityID: id,
+		Revision: revision, BotID: &botID, CreatedAt: now})
+	if err != nil {
+		return err
 	}
 	// IGNORE 时 LastInsertId 可沿用上次写入的序号，必须确认本次日志确实写入。
 	var count int64
 	var matches bool
 	err = tx.QueryRowContext(ctx, `SELECT changes(),EXISTS(SELECT 1 FROM changes
         WHERE change_seq=? AND type=? AND entity_id=? AND revision=? AND bot_id=? AND created_at=?)`,
-		seq, changes.DeliveryUpsert, job.id, job.version+1, botID, now.Format(time.RFC3339Nano)).Scan(&count, &matches)
+		seq, changes.DeliveryUpsert, id, revision, botID, now.Format(time.RFC3339Nano)).Scan(&count, &matches)
 	if err != nil {
-		return Claimed{}, err
+		return err
 	}
 	if count != 1 || !matches {
-		return Claimed{}, ErrUnavailable
+		return ErrUnavailable
 	}
-	// attempt 是已消耗次数，只有后续实际租约超时才增加持久值。
-	return Claimed{DeliveryID: job.id, EventID: job.eventID, Attempt: job.attempt + 1,
-		RetryGeneration: changes.Sequence(job.generation), LeaseToken: token, LeaseUntil: until, Event: json.RawMessage(job.payload)}, nil
+	return nil
 }
