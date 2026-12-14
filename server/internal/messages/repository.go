@@ -26,7 +26,7 @@ var (
 	ErrPushTarget        = errors.New("messages: invalid push target")
 )
 
-// TextInput 承接文本及同 Bot 回复引用；附件仍由后续任务提供。
+// TextInput 承接文本及同 Bot 回复引用；旧 Attachments 仅含 ID，不能用于绑定。
 // PushTargets 是调用方已选出的有界目标，不代表订阅或推送注册枚举结果。
 type TextInput struct {
 	BotID            string
@@ -41,7 +41,9 @@ type PushTarget struct{ SessionID, DeviceID string }
 
 // Created 在事务 primitive 返回时仍是候选，只有外层提交成功后才能对外发布。
 type Created struct {
-	Message       Message
+	Message Message
+	// 创建时的有序附件独立于历史读模型，旧文本回执不新增字段。
+	Attachments   []AttachmentReference `json:"attachments,omitempty"`
 	Delivery      *PendingDelivery
 	Pushes        []PendingPush
 	LastChangeSeq changes.Sequence
@@ -107,7 +109,7 @@ func (r *Repository) CreateApplicationTx(ctx context.Context, tx *sql.Tx, identi
 	if identity.Kind() == bots.WebhookKey && in.ReplyToMessageID != nil {
 		return Created{}, ErrUnsupported
 	}
-	return r.createTx(ctx, tx, in, Application)
+	return r.createTx(ctx, tx, in, Application, nil)
 }
 
 // CreateAdministratorTx 仅供受信业务在 auth.SessionStore.WithAuthorizedWrite 的同一
@@ -124,7 +126,7 @@ func (r *Repository) CreateAdministratorTx(ctx context.Context, tx *sql.Tx, in T
 	if !enabled || !receive {
 		return Created{}, bots.ErrForbidden
 	}
-	return r.createTx(ctx, tx, in, Administrator)
+	return r.createTx(ctx, tx, in, Administrator, nil)
 }
 
 func requireOne(result sql.Result, err error) error {
@@ -141,12 +143,17 @@ func requireOne(result sql.Result, err error) error {
 	return nil
 }
 
-func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sender Sender) (Created, error) {
+func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sender Sender, refs []AttachmentReference) (Created, error) {
 	if len(in.Attachments) != 0 {
 		return Created{}, ErrUnsupported
 	}
-	if in.BotID == "" || (in.Format != "plain" && in.Format != "markdown") || len(in.Text) == 0 || len(in.Text) > 64*1024 || !utf8.ValidString(in.Text) || len(in.PushTargets) > 100 {
+	if in.BotID == "" || (in.Format != "plain" && in.Format != "markdown") || (len(in.Text) == 0 && len(refs) == 0) || len(in.Text) > 64*1024 || !utf8.ValidString(in.Text) || len(in.PushTargets) > 100 {
 		return Created{}, ErrInvalid
+	}
+	if len(refs) > 0 {
+		if err := r.validateEditAttachmentsTx(ctx, tx, in.BotID, refs); err != nil {
+			return Created{}, err
+		}
 	}
 	// 引用检查与序号分配共用写事务，避免源消息删除竞态；幂等层已先完成查重。
 	var reply *string
@@ -184,6 +191,11 @@ func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sen
 	if err = requireOne(tx.ExecContext(ctx, `INSERT INTO messages(id,bot_id,bot_seq,sender,revision,format,text,buttons_json,reply_to_message_id,original_reply_to_message_id,created_at,updated_at) VALUES(?,?,?,?,1,?,?,'[]',?,?,?,?)`, id, in.BotID, m.BotSeq, sender, m.Format, m.Text, reply, reply, stamp, stamp)); err != nil {
 		return Created{}, err
 	}
+	if len(refs) > 0 {
+		if err := replaceEditAttachmentsTx(ctx, tx, id, 0, refs); err != nil {
+			return Created{}, err
+		}
+	}
 	createdSeq, err := changes.Append(ctx, tx, changes.Metadata{Type: changes.MessageUpsert, EntityID: id, Revision: 1, BotID: &m.BotID, CreatedAt: now})
 	if err != nil {
 		return Created{}, err
@@ -192,7 +204,7 @@ func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sen
 		return Created{}, err
 	}
 	m.CreatedChangeSeq = &createdSeq
-	out := Created{Message: m, LastChangeSeq: createdSeq}
+	out := Created{Message: m, Attachments: refs, LastChangeSeq: createdSeq}
 	if sender == Administrator {
 		out.Delivery, err = r.enqueueDelivery(ctx, tx, m, &out.LastChangeSeq)
 		if err != nil {

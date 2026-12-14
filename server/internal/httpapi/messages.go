@@ -102,7 +102,11 @@ func (h *MessageHandler) CreateBotMessage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	m := out.Message
-	botJSON(w, 201, messageResponse{m.ID, m.BotID, strconv.FormatInt(m.BotSeq, 10), m.Revision, m.Sender, m.Format, m.Text, []messages.AttachmentReference{}, m.OriginalReplyToMessageID, [][]messages.Button{}, m.CreatedAt, m.UpdatedAt})
+	refs := out.Attachments
+	if refs == nil {
+		refs = []messages.AttachmentReference{}
+	}
+	botJSON(w, 201, messageResponse{m.ID, m.BotID, strconv.FormatInt(m.BotSeq, 10), m.Revision, m.Sender, m.Format, m.Text, refs, m.OriginalReplyToMessageID, [][]messages.Button{}, m.CreatedAt, m.UpdatedAt})
 }
 
 func authorizeBotMessageSend(w http.ResponseWriter, r *http.Request, repo *bots.Repository) (bots.Identity, bool) {
@@ -153,7 +157,7 @@ func messageError(w http.ResponseWriter, err error) {
 		botError(w, 401, "UNAUTHORIZED")
 	case errors.Is(err, bots.ErrForbidden):
 		botError(w, 403, "FORBIDDEN")
-	case errors.Is(err, bots.ErrNotFound), errors.Is(err, messages.ErrReplyUnavailable):
+	case errors.Is(err, bots.ErrNotFound), errors.Is(err, messages.ErrReplyUnavailable), errors.Is(err, messages.ErrEditAttachmentUnavailable):
 		botError(w, 404, "RESOURCE_NOT_FOUND")
 	case errors.Is(err, idempotency.ErrConflict):
 		botError(w, 409, "IDEMPOTENCY_CONFLICT")
@@ -179,7 +183,7 @@ func decodeMessage(w http.ResponseWriter, r *http.Request) (messages.CreateReque
 		return in, false
 	}
 	// encoding/json 会替换非法 UTF-8；必须在解析前拒绝，避免摘要悄悄改变正文。
-	if !utf8.Valid(raw) || !messageKeys(raw, "format", "text", "attachments", "reply_to_message_id", "buttons") {
+	if !utf8.Valid(raw) || !exactMessageKeys(raw, true, "format", "text", "attachments", "reply_to_message_id", "buttons") {
 		return fail(400, "INVALID_REQUEST")
 	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
@@ -226,10 +230,6 @@ func readMessageBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 }
 
 // 逐个属性检查精确名称及嵌套 schema，拒绝大小写别名与被重复键覆盖的未知输入。
-func messageKeys(raw json.RawMessage, allowed ...string) bool {
-	return exactMessageKeys(raw, false, allowed...)
-}
-
 func exactMessageKeys(raw json.RawMessage, rejectDuplicates bool, allowed ...string) bool {
 	var seen map[string]bool
 	if rejectDuplicates {

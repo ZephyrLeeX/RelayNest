@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"unicode/utf8"
 
 	"relaynest/server/internal/bots"
@@ -33,7 +34,7 @@ type Button struct {
 }
 
 // CreateRequest 对应冻结创建载荷，传输层仍须拒绝未知字段及非法 null。
-// 文本路径支持同 Bot 回复，仍显式拒绝附件、按钮等未接通业务输入。
+// Bot API 支持同 Bot 回复与附件，按钮仍未接通。
 type CreateRequest struct {
 	Format           string                `json:"format"`
 	Text             string                `json:"text"`
@@ -103,7 +104,17 @@ func (r *Repository) CreateIdempotentApplicationTx(ctx context.Context, tx *sql.
 		op = CreateWebhookMessage
 	}
 	scope := idempotency.Scope{Identity: "bot:" + identity.BotID(), Operation: op, Key: key}
-	return r.createIdempotentTx(ctx, tx, scope, identity.BotID(), in, func(input TextInput) (Created, error) { return r.CreateApplicationTx(ctx, tx, identity, input) }, targets)
+	out, err := r.createIdempotentTx(ctx, tx, scope, identity.BotID(), in, func(input TextInput, refs []AttachmentReference) (Created, error) {
+		return r.createTx(ctx, tx, input, Application, refs)
+	}, targets)
+	if err != nil {
+		return Created{}, err
+	}
+	// 首次创建回调及回执落库后再次确认凭据代次与发送权限。
+	if err := bots.AuthorizeTx(ctx, tx, identity, identity.BotID(), bots.Send); err != nil {
+		return Created{}, err
+	}
+	return out, nil
 }
 
 // CreateIdempotentAdministratorTx 仅供 SessionStore.WithAuthorizedWrite 所拥有的
@@ -123,12 +134,23 @@ func (r *Repository) CreateIdempotentAdministratorTx(ctx context.Context, tx *sq
 		return Created{}, bots.ErrForbidden
 	}
 	scope := idempotency.Scope{Identity: "administrator", Operation: CreateClientMessage, Key: key}
-	return r.createIdempotentTx(ctx, tx, scope, botID, in, func(input TextInput) (Created, error) { return r.CreateAdministratorTx(ctx, tx, input) }, targets)
+	return r.createIdempotentTx(ctx, tx, scope, botID, in, func(input TextInput, _ []AttachmentReference) (Created, error) {
+		return r.CreateAdministratorTx(ctx, tx, input)
+	}, targets)
 }
 
-func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope idempotency.Scope, botID string, in CreateRequest, create func(TextInput) (Created, error), targets []PushTarget) (Created, error) {
+func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope idempotency.Scope, botID string, in CreateRequest, create func(TextInput, []AttachmentReference) (Created, error), targets []PushTarget) (Created, error) {
 	if err := validateCreate(botID, scope.Key, in); err != nil {
 		return Created{}, err
+	}
+	// 合法 UUID 统一大小写。无效输入仍按原字段查重，保持同键异载荷冲突优先。
+	var attachmentErr error
+	if scope.Operation == CreateBotMessage && len(in.Attachments) > 0 {
+		var refs []AttachmentReference
+		refs, attachmentErr = normalizeEditAttachments(in.Attachments)
+		if attachmentErr == nil {
+			in.Attachments = refs
+		}
 	}
 	digest, err := createDigest(botID, in)
 	if err != nil {
@@ -143,13 +165,19 @@ func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope i
 		if err = json.Unmarshal(record.Result, &original); err != nil {
 			return Created{}, err
 		}
+		if !slices.Equal(original.Attachments, in.Attachments) || original.Message.BotID != botID || original.Message.ID != record.MessageID {
+			return Created{}, ErrAffectedRows
+		}
 		return original, nil
 	}
-	// 查重后才进入有限业务支持校验；同键不同有效字段必须报冲突。
-	if len(in.Attachments) != 0 || len(in.Buttons) != 0 || (scope.Operation == CreateWebhookMessage && in.ReplyToMessageID != nil) {
+	// 仅首次创建校验附件并读取当前资源，重放不依赖首版附件仍然存在。
+	if attachmentErr != nil {
+		return Created{}, attachmentErr
+	}
+	if (len(in.Attachments) != 0 && scope.Operation != CreateBotMessage) || len(in.Buttons) != 0 || (scope.Operation == CreateWebhookMessage && in.ReplyToMessageID != nil) {
 		return Created{}, ErrUnsupported
 	}
-	out, err := create(TextInput{BotID: botID, Format: in.Format, Text: in.Text, ReplyToMessageID: in.ReplyToMessageID, PushTargets: targets})
+	out, err := create(TextInput{BotID: botID, Format: in.Format, Text: in.Text, ReplyToMessageID: in.ReplyToMessageID, PushTargets: targets}, in.Attachments)
 	if err != nil {
 		return Created{}, err
 	}
@@ -169,6 +197,11 @@ func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope i
 	}
 	if err = idempotency.InsertTx(ctx, tx, scope, record); err != nil {
 		return Created{}, err
+	}
+	if len(in.Attachments) > 0 {
+		if err := r.verifyCreateAttachmentsTx(ctx, tx, scope, record, out); err != nil {
+			return Created{}, err
+		}
 	}
 	return out, nil
 }
