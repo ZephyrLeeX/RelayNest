@@ -2,7 +2,7 @@
 
 ## 2026-12-14 后端恢复入口
 
-本轮由 GitHub `27463924` 接续，正式 [BE-04-05 回调](COMPLETED.md#g5-be04-callback)及[两类事件混合领取](COMPLETED.md#g5-mixed-claim)已在 `97776451512cee79cc6f30d1d98616ee3422e8af` 完成组合验收。0018 已占用。接续 BE-05-02 的附件保护和 BE-06-01 的公开领取及等待。BE-10-02 仍需真实清理组合。下方日期较早的恢复指引仅供追溯。
+本轮由 GitHub `27463924` 接续，正式 [BE-04-05 回调](COMPLETED.md#g5-be04-callback)及[两类事件混合领取](COMPLETED.md#g5-mixed-claim)已在 `97776451512cee79cc6f30d1d98616ee3422e8af` 完成组合验收。附件创建与过期租约回收集成至 `bf695543`。0019 已占用。接续 BE-05-02 的附件保护和 BE-06-01 的公开领取及等待。BE-10-02 仍需真实清理组合。下方日期较早的恢复指引仅供追溯。
 
 ## 历史恢复入口：Debian → Arch Linux（2026-11-18）
 
@@ -297,9 +297,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 - 完成追加依赖（不改变上述开工依赖）：[已完成 BE-01 现有后端父范围](COMPLETED.md#g5-be01)；基础准备可先进行，真实全范围收口必须满足。
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P05-06`；类型：有限 leaf；状态：未开始。
+- 2026-12-14 `P05-06` 未开始 → ready → running。[Bot 创建消息的附件关联](COMPLETED.md#g5-app-attach)已完成。管理员消息、普通投递的保护关系和权限仍待验收。
 - 依赖：`BE-04-02`、`BE-05-01`、`BE-04-05`。
 - 允许范围：`server/internal/attachments/**`、`server/internal/messages/**`、`server/migrations/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -342,11 +340,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-01 原子领取与 Long Polling
 
-已完成[管理员消息的原子领取仓储](COMPLETED.md#g5-be06-pending-lease)。公开领取、Long Polling、唤醒后复核、断链回收和回调事件组合仍待验收。
+已完成[管理员消息领取](COMPLETED.md#g5-be06-pending-lease)、[混合领取](COMPLETED.md#g5-mixed-claim)及[过期租约事务回收](COMPLETED.md#g5-expiry)。公开领取、Long Polling、唤醒后复核、断链重领和大队列密集未来前缀仍需验收。
 
-2026-12-14 [回调与消息混合领取](COMPLETED.md#g5-mixed-claim)已集成，回调父项已完成，断链与重启重领须用真实超时转换验收。
-
-- 旧ID：`P06-01`；状态：`running`（有限仓储已完成，公开领取与等待尚未完成）。
+- 旧ID：`P06-01`；状态：`running`。BE-04-05 已集成。重启全局扫描与 ACK/续约竞争由 BE-06-03 组合验证。
 - 依赖：`BE-04-02`、`BE-04-05`。
 - 允许范围：`server/internal/delivery/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。

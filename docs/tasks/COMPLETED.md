@@ -28,6 +28,20 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-expiry"></a>
+
+### BE-06-01-EXPIRY 领取事务内回收过期租约
+
+- 2026-12-14 `done`。Planner `/root/next` 核对后分配 0019。实施 `/root/expiry` 从 `6921a9de` 提交 `efc5a57e47c60de3c033b142eba69d6efd412488`，A01 `/root/expiry_review` PASS，I01 `/root/batch_i` 从 `1daab246` 接入 `bf6955435085338c777b825b4d86e4d299cec324`，16 文件一致。升级保留旧租约、回调和附件保护。每次至多回收当前 Bot 和凭据代次 100 条，按租约到期时刻计算退避，第八次超时转失败。
+- A01 四包 Race、5 万行 75 组 FIFO 正确。49,999 条未到期时 178 步，49,798 条未到期且两状态各 101 条到期时 250,021 步，仍有线性成本。I01 delivery 全包及三包附件定向普通和 Race、迁移相关包普通、幂等、实例台账拒绝、vet、fmt、diff 和 embed 通过。push 首轮 TestSyncAttemptCheckCurrentState 在 WAL 初始化超时，原条件 5 次及整包复跑通过。全局扫描、公开入口和长轮询未由本项完成。
+
+<a id="g5-app-attach"></a>
+
+### BE-05-02-APP Bot 创建消息的附件关联
+
+- 2026-12-14 `done`。Planner `/root/next`，实施 `/root/app_attach`，A01 `/root/app_audit` 静态独审 PASS，I01 `/root/batch_i` 从 `6921a9debd5ed72464d1c01ccd472cb578a26e3a` 快进至同一受审 `1daab246fa03df0ab1ebcf7772a41800cba57e8b`。七文件，Bot API 支持仅附件、有序关系、同域回复及编辑后的首版回执重放。共享创建解析器拒绝重复 JSON 键，管理员附件仍未开放。
+- 真实 HTTPS、上传文件、SQLite、历史、推送、重启和七类故障。双连接以保护 SQL 验证清理竞争，正式清理尚未接入。实施首次 TestCreateDigestFieldsAndNormalization 暴露同键冲突优先级回归，修正后 messages、httpapi 整包普通与 Race 通过。I01 首次 TestCreateAttachmentsReceipt 在 WAL 初始化 50ms 超时，原条件单跑 5 次、三包含 cmd 串行定向普通与 Race、vet、fmt、diff 和 embed 均通过。
+
 <a id="g5-be04-callback"></a>
 
 ### BE-04-05 按钮回调独立事件与投递
