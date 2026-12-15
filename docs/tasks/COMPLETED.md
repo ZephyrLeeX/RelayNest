@@ -28,6 +28,42 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-download-ref"></a>
+
+### BE-05-02-DOWNLOAD-REF 下载引用和文件打开
+
+- 2026-12-15 `done`。实施 `/root/download_ref` 从 `63c96c61` 提交 `12102c451a70a8b5566982cc2b051548badf6cf0`，A01 `/root/ref_a15` 独立 Race 两轮 PASS。I01 `/root/int15` 从 `618c011d` 接入 `8ec2f91756ecd7aace7aeac40c6bea475d050ed4`，4 文件补丁一致，attachments 整包普通、Race、vet、fmt、diff、embed 通过。
+- 同一事务授权并登记引用，提交后才打开文件，流回调退出释放。按单进程架构在多 Store 共享，未承诺跨进程互斥。独立文件卷句柄、并发级联删除、取消、回滚、读写失败与卷替换通过。正式清理须在写事务内查 DownloadActiveTx，HTTP 处理器须在流错误或取消时退出，缺件仅在健康卷授权后记录。
+
+<a id="g5-claim-http"></a>
+
+### BE-06-01 原子领取与 Long Polling
+
+- 2026-12-15 P06-01 `done`。[原子领取](#g5-be06-pending-lease)、[混合事件](#g5-mixed-claim)、[超时转换](#g5-expiry)、[长轮询](#g5-wait)和[查询优化](#g5-due)已集成。实施 `/root/claim15` 从 `4328c736` 提交 `aa8ceefe743a50227bf10aefdbe10dc6f0a3ae4d`，A01 `/root/claim_a15` 静态独审 PASS。I01 与父验收 `/root/int15` 从 `63c96c61` 接入 `618c011d528d3fa6bd7e3d89fb3a40e957465468`，5 文件补丁一致。
+- 正式 POST /api/v1/bot/events/claim 验证授权与代次、并发配额、双 Store 互斥、等待期间写入及取消。TLS 提交后不读响应断链，有效租约内拒绝提前重领；平移持久时间模拟 120 秒到期及退避，重开服务及 Store 后事件和投递 ID 不变，令牌更新。生产没有主动 Wake，靠查询后 2 秒复核和截止末查；仅验当前代次，轮换撤租和停用恢复归 BE-03-03。
+- 实施首次格式化路径与混合测试共用幂等键已修正，三包普通通过。I01 delivery、httpapi 和 cmd 的 Claim|Poll|Expiry|IndexedDue 普通及 Race、vet、build、fmt、diff 及 embed 通过。
+
+<a id="g5-access"></a>
+
+### BE-05-02-AUTH 附件下载授权查询
+
+- 2026-12-15 `done`。实施 `/root/access15` 从 `bb7f689d` 提交 `f008e8d594472b034df419915f3822c766ac3a44`，A01 `/root/access_a15` 独立 5 项测试 PASS，I01 `/root/int15` 从 `4328c736` 接入 `63c96c61493445c7f7a23c1b4a41415c5e036edd`，3 文件补丁一致。attachments 普通、Race、vet、fmt、diff 及真实 embed 均通过。
+- 同一事务复核管理员和 Bot。send 仅本 Bot 当前 application 消息引用的 ready 附件，receive 仅本 Bot 当前凭据代次有效租约下普通消息快照的所需附件。回调不增权。两个查询按附件索引反查，成本随单件引用数增长。删除投递仅模拟已 ACK 终态，真实 ACK 及 HTTP 组合另验。
+
+<a id="g5-due"></a>
+
+### BE-06-01-DUE 密集未来前缀的 FIFO 定位
+
+- 2026-12-15 `done`。2026-12-14 核对 43 树及 refs 后分配 0021。实施 `/root/due` 中断后 `/root/due_resume` 承接计数断言，从 `d3b9b50a` 提交 `d7164f914d6fba98b713c7ae89f717ad7140f596`。A01 `/root/due_a15` PASS，I01 `/root/int15` 从 `bb7f689d` 接入 `4328c736440dee799e5d86844ba9eb79134ddcee`，16 文件补丁一致。I01 delivery 整包普通及 Race、七个受影响包普通、管理员附件定向、vet、fmt、diff 和 embed 均通过。
+- 八个部分索引按时间前缀定位，再按序号和 ID 归并。A01 另测 5 万行重复序号、前 49,798 条晚 1ns、批次 1／20／100 及触发器回滚重领。SQLite 3.53.1 首条查询从 250,032 降到 2,647 VM 步，ANALYZE 后 2,802。样本页容量 54.1 → 101.4 MB，1 万条转 failed 的内存测试 69 → 163ms。未测生产磁盘与 WAL 成本。
+
+<a id="g5-admin-attach"></a>
+
+### BE-05-02-ADMIN 管理员附件发送和投递快照
+
+- 2026-12-15 `done`。实施 `/root/admin_attach` 中断后 `/root/admin_resume` 接续 `d3b9b50a` 的七个改动并提交 `4267c7ad78a0cb08b19162f190ea3344f54087b3`。A01 `/root/admin_a15` 静态独审 PASS，I01 `/root/int15` 从 `04a5c0a8` 接入 `bb7f689d346e4f6408047bc87d65fa03eca6efe8`，9 文件补丁相同。
+- HTTPS、SQLite、真实上传和 ClaimPendingTx 验证仅附件、顺序、重放、跨域及提交失败回滚。首轮旧占位测试将有效和缺失附件均预期为 422，按契约拆为 201 与 404，非法、重复和类型错误仍验 422。另修正成功续期和业务状态混用的测试。实施三包普通，I01 三包定向普通与 Race、vet、fmt、diff 及真实 embed 通过。未开放下载。
+
 <a id="g5-wait"></a>
 
 ### BE-06-01-WAIT 内部长轮询

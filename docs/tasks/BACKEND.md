@@ -2,7 +2,7 @@
 
 ## 2026-12-14 后端恢复入口
 
-本轮由 GitHub `27463924` 接续，正式 [BE-04-05 回调](COMPLETED.md#g5-be04-callback)及[两类事件混合领取](COMPLETED.md#g5-mixed-claim)已在 `97776451512cee79cc6f30d1d98616ee3422e8af` 完成组合验收。附件创建与过期租约回收集成至 `bf695543`。0019 已占用。接续 BE-05-02 的附件保护和 BE-06-01 的公开领取及等待。BE-10-02 仍需真实清理组合。下方日期较早的恢复指引仅供追溯。
+本轮自 GitHub `27463924` 接续，[BE-04-05](COMPLETED.md#g5-be04-callback) 与 [BE-06-01](COMPLETED.md#g5-claim-http) 已通过独立组合验收。迁移已用至 0021。附件关联、授权查询与下载引用已集成至 `8ec2f917`，真实下载和跨入口验收仍待完成。BE-10-02 仍需真实清理组合。下方早期记录仅供追溯。
 
 ## 历史恢复入口：Debian → Arch Linux（2026-11-18）
 
@@ -293,19 +293,14 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-05-02 附件关联权限与保护引用
 
-- 2026-12-15 额度中断后 `/root/admin_resume` 接管原 ADMIN 树 7 个未提交文件和 Go 窗口。允许对应 cmd 的 message_references_test.go 保留非法 422 并另验缺失资源 404。`/root/meta15` 负责真实 embed 复核及已集成 REFS、WAIT 的归档快照。
-
-- ADMIN 路径补正，`messages/create_attachments.go` 需区分管理员投递 ID 和水位，`create_attachments_test.go` 的旧未实现断言改为完整正反例。
-
-- 2026-12-14 ready → running，树已核验，分别独占本树 index，Go 先 ADMIN 后 DUE。
-
-- 2026-12-14 ADMIN ready，`/root/due_plan` 在 0020 后拆出管理员附件写入。`/root/env` 从 `d3b9b50a` 准备 `codex/backend-admin-attach-dec14`，`/root/admin_attach` 锁 messages/{create,repository,models,pending}.go、httpapi/messages.go 和对应测试。
-
+- [下载引用](COMPLETED.md#g5-download-ref)已完成，HTTP 与正式清理另验。
+- 2026-12-15 用户确认 send 限本 Bot 当前 application 消息仍引用的 ready 附件。receive 限本 Bot 当前凭据代次有效租约内普通消息事件必需的附件，超时或 ACK 即失效。两种授权分别核验。
+- [事务内授权查询](COMPLETED.md#g5-access)已完成。真实 HTTP 分流、文件保护与组合验收仍待完成。
 - 2026-12-14 用户确认，点击时该版父消息的附件仅作内部保护。领取回调本身不额外授予下载权，普通消息事件按已领取快照授权。BE-05-03 下载入口沿用本边界。
 
 - 完成追加依赖（不改变上述开工依赖）：[已完成 BE-01 现有后端父范围](COMPLETED.md#g5-be01)；基础准备可先进行，真实全范围收口必须满足。
 
-- 2026-12-14 `P05-06` 未开始 → ready → running。[Bot 创建消息的附件关联](COMPLETED.md#g5-app-attach)已完成。[普通投递保护](COMPLETED.md#g5-refs)已集成，管理员消息和权限仍待验收。
+- 2026-12-14 `P05-06` 未开始 → ready → running。[Bot 创建消息的附件关联](COMPLETED.md#g5-app-attach)已完成。[普通投递保护](COMPLETED.md#g5-refs)已集成，[管理员附件写入](COMPLETED.md#g5-admin-attach)已集成。
 - 依赖：`BE-04-02`、`BE-05-01`、`BE-04-05`。
 - 允许范围：`server/internal/attachments/**`、`server/internal/messages/**`、`server/migrations/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -348,22 +343,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-01 原子领取与 Long Polling
 
-- 2026-12-15 `/root/due_resume` 接管原 DUE 树，断点仅余十处迁移计数变更。0021 保持独占，待 ADMIN 释放 Go 窗口。
-
-- 2026-12-14 ready → running，树已核验，分别独占本树 index，Go 先 ADMIN 后 DUE。
-
-- 2026-12-14 DUE ready，`/root/due_plan` 复评后从 `d3b9b50a` 实施密集未来前缀优化。现有 refs 及 43 树未占用 0021，独占分配 `0021_delivery_due.sql`。`/root/env` 准备 `codex/backend-due-dec14`，`/root/due` 锁 0021、delivery/{claim,due,due_index}.go、相关测试及迁移计数。
-
-已完成[管理员消息领取](COMPLETED.md#g5-be06-pending-lease)、[混合领取](COMPLETED.md#g5-mixed-claim)、[过期租约事务回收](COMPLETED.md#g5-expiry)及[内部长轮询](COMPLETED.md#g5-wait)。公开领取、唤醒后复核、断链重领和大队列密集未来前缀仍需验收。
-
-- 旧ID：`P06-01`；状态：`running`。BE-04-05 已集成。重启全局扫描与 ACK/续约竞争由 BE-06-03 组合验证。
-- 依赖：`BE-04-02`、`BE-04-05`。
-- 允许范围：`server/internal/delivery/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-目标：原子pending领取、不可预测lease token、多消费者互斥有效租约；Long Poll等待不持写事务，唤醒丢失/断链可取消恢复重领。
-
-验收：多消费者不重复占有效租约。；等待不持写事务。；断链后可重领。 运行上述允许包的共同检查。
+已完成 [P06-01 领取与长轮询](COMPLETED.md#g5-claim-http)。生产通过周期复查和末查获取新事件。停用与轮换主动撤租、重排仍待 BE-03-03，全局扫描仍待 BE-06-03。
 
 <a id="be-06-02"></a>
 
