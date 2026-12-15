@@ -18,7 +18,7 @@ import (
 	"relaynest/server/internal/storage"
 )
 
-// AttachmentHandler 只装配上传；文件状态转换与实际字节限制由存储状态机负责。
+// AttachmentHandler 装配上传与下载；文件状态转换与实际字节限制由存储状态机负责。
 type AttachmentHandler struct {
 	store     *storage.Store
 	bots      *bots.Repository
@@ -32,19 +32,27 @@ func NewAttachmentHandler(store *storage.Store, files *attachments.Files, limits
 	return &AttachmentHandler{store, bots.New(store), attachments.New(store), files, limits, authorize}
 }
 
-func (h *AttachmentHandler) UploadAttachment(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+func attachmentBearer(w http.ResponseWriter, r *http.Request) (string, bool) {
 	// 附件 Bot-first 例外只允许单一 Bearer 通道；Cookie 不能参与身份发现或降级。
 	headers := r.Header.Values("Authorization")
 	if len(headers) != 1 || len(r.CookiesNamed("relaynest_session")) != 0 || len(headers[0]) <= 7 || !strings.EqualFold(headers[0][:7], "Bearer ") || strings.Count(headers[0], " ") != 1 || strings.ContainsAny(headers[0][7:], "\t\r\n") {
 		botError(w, 401, "AUTHENTICATION_REQUIRED")
+		return "", false
+	}
+	return headers[0][7:], true
+}
+
+func (h *AttachmentHandler) UploadAttachment(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	token, ok := attachmentBearer(w, r)
+	if !ok {
 		return
 	}
 	if h == nil || h.store == nil || h.files == nil {
 		botError(w, 503, "SERVICE_UNAVAILABLE")
 		return
 	}
-	identity, match, err := h.bots.DiscoverAPIIdentity(r.Context(), headers[0][7:])
+	identity, match, err := h.bots.DiscoverAPIIdentity(r.Context(), token)
 	if match == bots.APIUnavailable || errors.Is(err, bots.ErrAPIIdentityUnavailable) {
 		probeError(w, 503, "INSTANCE_UNAVAILABLE", "实例暂不可用", true)
 		return

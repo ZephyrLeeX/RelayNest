@@ -59,6 +59,10 @@ type AttachmentHandlers interface {
 	UploadAttachment(http.ResponseWriter, *http.Request)
 }
 
+type AttachmentDownloadHandlers interface {
+	DownloadAttachment(http.ResponseWriter, *http.Request)
+}
+
 type DeviceHandlers interface {
 	ListDeviceSessions(http.ResponseWriter, *http.Request)
 	RevokeDeviceSession(http.ResponseWriter, *http.Request)
@@ -107,6 +111,9 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 		if uploads, ok := a.(AttachmentHandlers); ok {
 			mux.HandleFunc("POST /api/v1/attachments", uploads.UploadAttachment)
 		}
+		if downloads, ok := a.(AttachmentDownloadHandlers); ok {
+			mux.HandleFunc("GET /api/v1/attachments/{id}", downloads.DownloadAttachment)
+		}
 		mux.HandleFunc("POST /api/v1/auth/login", a.Login)
 		mux.HandleFunc("GET /api/v1/auth/session", a.GetSession)
 		mux.HandleFunc("POST /api/v1/auth/logout", a.Logout)
@@ -135,8 +142,10 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 	mux.Handle("GET /{$}", static)
 	mux.Handle("GET /assets/", static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 在 ServeMux 清理路径前拒绝探测别名，避免重定向复制 query 到响应。
-		if redirectsToInstanceProbe(r.URL.EscapedPath()) {
+		// 在 ServeMux 清理路径前拒绝探测别名和非规范下载路径，避免重定向复制查询串。
+		escaped := r.URL.EscapedPath()
+		download := (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(escaped, "/api/v1/attachments/")
+		if redirectsToInstanceProbe(escaped) || download && path.Clean(escaped) != escaped {
 			probeHeaders(w)
 			probeError(w, 400, "INVALID_REQUEST", "请求无效", false)
 			return

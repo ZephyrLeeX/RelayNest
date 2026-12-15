@@ -220,7 +220,7 @@ func clientMessageAuthorization(sessions *auth.SessionStore, security *auth.Requ
 			auth.WriteSessionErrorRequired(w, auth.ErrInvalidSession)
 			return httpapi.BotAccess{}, false
 		}
-		return httpapi.BotAccess{Read: func(ctx context.Context, fn func(*sql.Tx) error) error {
+		return httpapi.BotAccess{AndroidSessionID: actor.Session.ID, Read: func(ctx context.Context, fn func(*sql.Tx) error) error {
 			_, _, err := sessions.WithAuthorizedRead(ctx, actor, fn)
 			return err
 		}, Write: func(ctx context.Context, fn func(*sql.Tx) error) error {

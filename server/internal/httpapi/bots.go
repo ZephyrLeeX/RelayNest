@@ -22,9 +22,10 @@ import (
 type BotAccess struct {
 	Read  bots.ReadFunc
 	Write bots.WriteFunc
-	// Android 写事务内部才提供发起本次请求的会话 ID。
-	WriteAndroid func(context.Context, func(*sql.Tx, string) error) error
-	SessionError func(http.ResponseWriter, error)
+	// 仅来自 Android 认证入口，与 Write 闭包绑定同一会话，供下载事务复核。
+	AndroidSessionID string
+	WriteAndroid     func(context.Context, func(*sql.Tx, string) error) error
+	SessionError     func(http.ResponseWriter, error)
 }
 type BotAuthorize func(http.ResponseWriter, *http.Request, bool) (BotAccess, bool)
 type BotHandler struct {
