@@ -17,7 +17,9 @@ func TestExpiryBoundedAndIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	execClaim(t, f.store, `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<102)
- INSERT INTO deliveries SELECT printf('11111111-1111-4111-8111-%012d',i),printf('22222222-2222-4222-8222-%012d',i),
+ INSERT INTO deliveries(delivery_id,event_id,bot_id,payload_json,state,state_version,attempt,retry_generation,
+ enqueue_seq,next_attempt_at,lease_consumer_id,lease_token_hash,lease_started_at,lease_until,lease_credential_generation)
+ SELECT printf('11111111-1111-4111-8111-%012d',i),printf('22222222-2222-4222-8222-%012d',i),
  bot_id,payload_json,state,state_version,attempt,retry_generation,enqueue_seq+i,next_attempt_at,lease_consumer_id,randomblob(32),
  lease_started_at,lease_until,lease_credential_generation+(i=102)
  FROM n CROSS JOIN deliveries WHERE delivery_id=?`, leased[0].DeliveryID)

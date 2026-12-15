@@ -95,7 +95,7 @@ func TestDeliveryAttachmentMigration(t *testing.T) {
 		}
 	}
 	reopen()
-	check("SELECT count(*)=21 FROM schema_migrations")
+	check("SELECT count(*)=22 FROM schema_migrations")
 	check("SELECT payload_json=? FROM deliveries WHERE event_id='original'", snapshot)
 	check("SELECT count(*)=1 AND min(attachment_id)='22222222-2222-4222-8222-222222222222' FROM delivery_attachments")
 	must("DELETE FROM message_attachments")

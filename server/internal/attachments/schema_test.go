@@ -89,7 +89,7 @@ func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
 			}
 			count++
 		}
-		if count != 21 {
+		if count != 22 {
 			t.Fatal(count)
 		}
 		return rows.Err()
