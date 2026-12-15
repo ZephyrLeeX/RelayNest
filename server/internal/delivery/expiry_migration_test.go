@@ -95,7 +95,7 @@ func TestExpiryMigrationPreservesInteractionGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	verify(20)
+	verify(21)
 	must("DELETE FROM bots WHERE id='old-bot'")
 	var ok bool
 	if err := db.QueryRow(`SELECT NOT EXISTS(SELECT 1 FROM interaction_attachments) AND NOT EXISTS(SELECT 1 FROM interaction_events)

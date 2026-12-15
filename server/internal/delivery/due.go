@@ -14,11 +14,11 @@ const dueTimeSQL = "substr(next_attempt_at,1,19)||'.'||substr(" +
 // 左连接保留缺失交互记录的坏行，防止跳过队首。两个状态独立走索引，再按共同入队序归并。
 const dueColumns = `SELECT d.delivery_id,d.event_id,d.payload_json,d.state_version,d.attempt,d.retry_generation,d.enqueue_seq,d.next_attempt_at,d.state,
         e.bot_id,e.message_id,e.message_revision,e.button_id,e.callback_data,e.administrator_id,e.device_id,e.created_at
-        FROM deliveries d INDEXED BY `
+        FROM deliveries d `
 const dueFilter = ` LEFT JOIN interaction_events e ON e.event_id=d.event_id
         WHERE d.bot_id=?1 AND ` + dueTimeSQL + ` <= ?2 AND d.state=`
-const fifoArm = dueColumns + "deliveries_pending" + dueFilter
-const sparseArm = dueColumns + "deliveries_due" + dueFilter
+const fifoArm = dueColumns + "INDEXED BY deliveries_pending" + dueFilter
+const sparseArm = dueColumns + "INDEXED BY deliveries_due" + dueFilter
 const dueOrder = " ORDER BY enqueue_seq,delivery_id LIMIT ?3"
 const pendingQuery = fifoArm + "'pending'" + dueOrder
 
@@ -29,12 +29,20 @@ const dueRange = `SELECT 1 FROM deliveries INDEXED BY deliveries_due
 const dueProbe = `SELECT CASE WHEN NOT EXISTS(` + dueRange + `) THEN 0
  WHEN EXISTS(` + dueRange + ` LIMIT 1 OFFSET 100) THEN 2 ELSE 1 END`
 
-func dueQuery(ctx context.Context, tx *sql.Tx, botID, now string) (string, error) {
+// 积压不代表队首已到期。先在 FIFO 前 100 项内确认本状态能填满本次批量。
+// 探针与实际读取在同一事务，只有这个上界成立才直接使用 FIFO。
+const readyHead = `SELECT count(*) FROM (SELECT 1 FROM (
+ SELECT ` + dueTimeSQL + ` AS due FROM deliveries INDEXED BY deliveries_pending
+ WHERE bot_id=?1 AND state=?2 ORDER BY enqueue_seq,delivery_id LIMIT 100
+) WHERE due<=?3 LIMIT ?4)`
+
+func dueQuery(ctx context.Context, tx *sql.Tx, botID, now string, limit int) (string, []any, error) {
+	args := []any{botID, now, limit}
 	var arms []string
 	for _, state := range []string{"pending", "retry_wait"} {
 		var density int
 		if err := tx.QueryRowContext(ctx, dueProbe, botID, state, now).Scan(&density); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if density == 0 {
 			continue
@@ -42,11 +50,19 @@ func dueQuery(ctx context.Context, tx *sql.Tx, botID, now string) (string, error
 		arm := fifoArm
 		if density == 1 {
 			arm = sparseArm
+		} else {
+			var ready int
+			if err := tx.QueryRowContext(ctx, readyHead, botID, state, now, limit).Scan(&ready); err != nil {
+				return "", nil, err
+			}
+			if ready < limit {
+				return indexedDueQuery(ctx, tx, botID, now, limit)
+			}
 		}
 		arms = append(arms, arm+"'"+state+"'")
 	}
 	if len(arms) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
-	return strings.Join(arms, " UNION ALL ") + dueOrder, nil
+	return strings.Join(arms, " UNION ALL ") + dueOrder, args, nil
 }

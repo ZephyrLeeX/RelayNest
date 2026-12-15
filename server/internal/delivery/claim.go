@@ -95,11 +95,11 @@ func ClaimPendingTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, con
 }
 
 func selectPendingTx(ctx context.Context, tx *sql.Tx, botID string, limit int, now time.Time) ([]pending, error) {
-	query, err := dueQuery(ctx, tx, botID, now.Format(fixedUTC))
+	query, args, err := dueQuery(ctx, tx, botID, now.Format(fixedUTC), limit)
 	if err != nil || query == "" {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, query, botID, now.Format(fixedUTC), limit)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

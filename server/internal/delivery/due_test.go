@@ -78,11 +78,11 @@ func TestExpiryBoundedAndIndexed(t *testing.T) {
 			if !strings.Contains(probe, "deliveries_due") || !strings.Contains(probe, "<expr><") {
 				t.Error("探针未按时间定位")
 			}
-			q, err := dueQuery(ctx, tx, bot, stamp)
+			q, args, err := dueQuery(ctx, tx, bot, stamp, 1)
 			if err != nil {
 				return err
 			}
-			p := plan(q, bot, stamp, 1)
+			p := plan(q, args...)
 			if sparse {
 				if strings.Count(p, "deliveries_due") != 2 || strings.Count(p, "<expr><") != 2 {
 					t.Error("稀疏领取未按时间定位")
