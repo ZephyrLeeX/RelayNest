@@ -4,8 +4,39 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"sync"
 	"time"
 )
+
+// 单进程的不同 Store 共享登记。即使写流停顿超过租期或 Bot 级联
+// 删除了元数据，清理仍可按附件 ID 或尝试 token 识别在途文件。
+var uploads = struct {
+	sync.Mutex
+	refs map[string]int
+}{refs: make(map[string]int)}
+
+func holdUpload(a Attempt) func() {
+	uploads.Lock()
+	uploads.refs[a.Attachment.ID]++
+	uploads.refs[a.Token]++
+	uploads.Unlock()
+	return func() {
+		uploads.Lock()
+		defer uploads.Unlock()
+		for _, key := range []string{a.Attachment.ID, a.Token} {
+			uploads.refs[key]--
+			if uploads.refs[key] == 0 {
+				delete(uploads.refs, key)
+			}
+		}
+	}
+}
+
+func uploadActive(key string) bool {
+	uploads.Lock()
+	defer uploads.Unlock()
+	return uploads.refs[key] > 0
+}
 
 // Uploader 不解释 HTTP/Bearer/实例头。write 每次须在同事务复核真实授权并提交。
 type Uploader struct {
@@ -34,9 +65,28 @@ func (u *Uploader) Upload(ctx context.Context, in Input, src io.Reader) (Attachm
 	}
 	var a Attempt
 	// 初次授权与 staging 提交成功后才允许读取上传流。
-	e = u.write(ctx, func(tx *sql.Tx) error { var err error; a, err = u.repo.BeginTx(ctx, tx, in); return err })
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	e = u.write(ctx, func(tx *sql.Tx) error {
+		if release != nil {
+			return ErrInvalid
+		}
+		var err error
+		a, err = u.repo.BeginTx(ctx, tx, in)
+		if err == nil {
+			release = holdUpload(a)
+		}
+		return err
+	})
 	if e != nil {
 		return Attachment{}, e
+	}
+	if release == nil {
+		return Attachment{}, ErrInvalid
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

@@ -70,6 +70,10 @@ func (r *Repository) BeginTx(ctx context.Context, tx *sql.Tx, in Input) (Attempt
 				return Attempt{}, randomErr
 			}
 			a.Token = token.String()
+			// 并发重放共享保护截止时间，不覆盖已发布文件的 active_token。
+			if err = one(tx.ExecContext(ctx, `UPDATE attachment_uploads SET lease_until=max(lease_until,?) WHERE attachment_id=?`, now.Add(r.lease).UnixMilli(), old.ID)); err != nil {
+				return Attempt{}, err
+			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO attachment_attempts(token,attachment_id,generation,created_at) VALUES(?,?,?,?)`, a.Token, a.Attachment.ID, a.Generation, now.UTC().Format(time.RFC3339Nano))
 			return a, err
 		}
@@ -123,11 +127,15 @@ func one(res sql.Result, err error) error {
 
 // Renew 仅延长仍活动的同一代尝试；过期租约不能复活。
 func (r *Repository) Renew(ctx context.Context, a Attempt) error {
-	if a.Replay {
-		return nil
-	}
 	return r.store.Write(ctx, func(tx *sql.Tx) error {
 		now := r.now()
+		if a.Replay {
+			return one(tx.ExecContext(ctx, `UPDATE attachment_uploads SET lease_until=max(lease_until,?)
+    WHERE attachment_id=? AND generation=? AND lease_until>?
+    AND EXISTS(SELECT 1 FROM attachments WHERE id=? AND state='ready')
+    AND EXISTS(SELECT 1 FROM attachment_attempts WHERE token=? AND attachment_id=? AND generation=?)`,
+				now.Add(r.lease).UnixMilli(), a.Attachment.ID, a.Generation, now.UnixMilli(), a.Attachment.ID, a.Token, a.Attachment.ID, a.Generation))
+		}
 		return one(tx.ExecContext(ctx, `UPDATE attachment_uploads SET lease_until=? WHERE attachment_id=? AND generation=? AND active_token=? AND lease_until>? AND EXISTS(SELECT 1 FROM attachments WHERE id=? AND state='staging')`, now.Add(r.lease).UnixMilli(), a.Attachment.ID, a.Generation, a.Token, now.UnixMilli(), a.Attachment.ID))
 	})
 }
