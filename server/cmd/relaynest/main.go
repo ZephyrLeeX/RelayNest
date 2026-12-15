@@ -18,6 +18,7 @@ import (
 	"relaynest/server/internal/attachments"
 	"relaynest/server/internal/auth"
 	"relaynest/server/internal/bots"
+	"relaynest/server/internal/delivery"
 	"relaynest/server/internal/devices"
 	"relaynest/server/internal/health"
 	"relaynest/server/internal/httpapi"
@@ -190,6 +191,7 @@ func authenticationDependencies(ctx context.Context, path, externalOrigin string
 		Handler:         auth.NewHandler(store, sessions, policy),
 		InstanceHandler: httpapi.NewInstanceHandler(store),
 		BotHandler:      httpapi.NewBotHandler(botRepo, botAuthorization(sessions, security)),
+		ClaimHandler:    httpapi.NewClaimHandler(botRepo, delivery.NewPoller(store)),
 		// 未装配已核平台资格时仅拒vendor激活；FCM/none偏好与两通道登记仍独立可用。
 		DeviceHandler:       devices.NewHandlerWithPush(sessions, security, devices.NewPushRepository(store, sessions, nil)),
 		MessageHandler:      httpapi.NewMessageHandler(botRepo, messageRepo, clientMessageAuthorization(sessions, security)),
@@ -261,6 +263,7 @@ type managementHandlers struct {
 	*auth.Handler
 	*httpapi.InstanceHandler
 	*httpapi.BotHandler
+	*httpapi.ClaimHandler
 	*httpapi.MessageHandler
 	*httpapi.MessageEditHandler
 	*httpapi.ReadHandler

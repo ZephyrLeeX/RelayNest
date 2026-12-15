@@ -26,6 +26,10 @@ type BotHandlers interface {
 	PatchBot(http.ResponseWriter, *http.Request)
 }
 
+type ClaimHandlers interface {
+	ClaimEvents(http.ResponseWriter, *http.Request)
+}
+
 type MessageHandlers interface {
 	CreateBotMessage(http.ResponseWriter, *http.Request)
 }
@@ -77,6 +81,9 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 		a := authentication[0]
 		if instance, ok := a.(InstanceHandlers); ok {
 			probe = instance.GetInstance
+		}
+		if c, ok := a.(ClaimHandlers); ok {
+			mux.HandleFunc("POST /api/v1/bot/events/claim", c.ClaimEvents)
 		}
 		if m, ok := a.(MessageHandlers); ok {
 			mux.HandleFunc("POST /api/v1/bot/messages", m.CreateBotMessage)
