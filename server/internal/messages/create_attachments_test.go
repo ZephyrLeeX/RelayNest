@@ -93,7 +93,8 @@ func TestCreateAttachmentsIsolation(t *testing.T) {
 	file := readyEditAttachment(t, f, f.a.Bot.ID, editFileID, "file")
 	in := CreateRequest{Format: "plain", Attachments: []AttachmentReference{file}}
 	before := editSnapshot(t, f.other)
-	if _, err := idemAdmin(f, f.a.Bot.ID, idemKey, in); !errors.Is(err, ErrUnsupported) {
+	bad := CreateRequest{Format: "plain", Attachments: []AttachmentReference{file, file}}
+	if _, err := idemAdmin(f, f.a.Bot.ID, idemKey, bad); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
 	if _, err := f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, in, nil); !errors.Is(err, ErrUnsupported) {
@@ -168,5 +169,27 @@ func TestCreateAttachmentsCleanupRace(t *testing.T) {
 				t.Fatal(table)
 			}
 		}
+	}
+}
+
+func TestAdministratorCreateAttachmentsRollback(t *testing.T) {
+	for name, ddl := range map[string]string{
+		"relation":           `CREATE TRIGGER fault BEFORE INSERT ON message_attachments WHEN NEW.position=1 BEGIN SELECT RAISE(IGNORE);END`,
+		"delivery":           `CREATE TRIGGER fault BEFORE INSERT ON deliveries BEGIN SELECT RAISE(IGNORE);END`,
+		"partial-protection": `CREATE TRIGGER fault BEFORE INSERT ON delivery_attachments WHEN NEW.attachment_id='` + editFileID + `' BEGIN SELECT RAISE(IGNORE);END`,
+		"receipt":            `CREATE TRIGGER fault BEFORE INSERT ON idempotency BEGIN SELECT RAISE(IGNORE);END`,
+		"commit":             `CREATE TABLE parent(id PRIMARY KEY);CREATE TABLE child(id REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN INSERT INTO child VALUES(1);END`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setupMessages(t)
+			file := readyEditAttachment(t, f, f.a.Bot.ID, editFileID, "file")
+			image := readyEditAttachment(t, f, f.a.Bot.ID, editImageID, "image")
+			execMessages(t, f.s, ddl)
+			before := editSnapshot(t, f.other)
+			out, err := idemAdmin(f, f.a.Bot.ID, idemKey, CreateRequest{Format: "markdown", Text: "正文", Attachments: []AttachmentReference{image, file}})
+			if err == nil || !reflect.DeepEqual(out, Created{}) || !reflect.DeepEqual(before, editSnapshot(t, f.other)) {
+				t.Fatal("管理员附件事务未完整回滚", err)
+			}
+		})
 	}
 }

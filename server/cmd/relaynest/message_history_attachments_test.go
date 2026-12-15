@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -242,13 +243,31 @@ func TestAssembledHistoryAttachmentsFinalAuthorizationAtomic(t *testing.T) {
 		}
 	}
 }
-func TestAssembledHistoryAttachmentsCreationStillUnsupported(t *testing.T) {
+func TestAssembledHistoryAttachmentsCreation(t *testing.T) {
 	f := uploadHTTP(t, attachments.DefaultLimits())
 	ref := attachmentHistoryUpload(t, f, "file", "11111111-1111-4111-8111-111111111111")
 	before := attachmentHistorySnapshot(t, f)
-	body := fmt.Sprintf(`{"format":"plain","text":"not-new-binding","attachments":[{"id":%q,"kind":"file"}]}`, ref.ID)
-	status, _, _ := clientMessageRequest(f.botHTTPFixture, f.bot.Bot.ID, "22222222-2222-4222-8222-222222222222", body)
-	if status != 422 || attachmentHistorySnapshot(t, f) != before {
-		t.Fatal("nonempty attachment creation changed", status)
+	send := func(refs ...messages.AttachmentReference) (int, string, http.Header) {
+		body, err := json.Marshal(map[string]any{"format": "plain", "text": "正文", "attachments": refs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return clientMessageRequest(f.botHTTPFixture, f.bot.Bot.ID, referenceKey, string(body))
+	}
+	status, raw, h := send(ref, ref)
+	patchEditError(t, status, raw, h, 422, "VALIDATION_FAILED")
+	if attachmentHistorySnapshot(t, f) != before {
+		t.Fatal("重复引用仍然写入")
+	}
+	status, raw, h = send(ref)
+	assertBotResponse(t, status, 201, raw, h)
+	var result struct{ Message json.RawMessage }
+	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		t.Fatal(err)
+	}
+	created := assertHistoryMessage(t, string(result.Message))
+	got := assertHistoryMessage(t, historyGet(t, f.botHTTPFixture, "/api/v1/client/messages/"+created.ID))
+	if got.Text != "正文" || !reflect.DeepEqual(got.Attachments, []messages.AttachmentReference{ref}) || !reflect.DeepEqual(created, got) {
+		t.Fatal("正文或附件详情与创建不一致")
 	}
 }

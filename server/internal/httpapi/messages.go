@@ -63,7 +63,7 @@ func (h *MessageHandler) CreateClientMessage(w http.ResponseWriter, r *http.Requ
 	})
 	if err != nil {
 		switch {
-		case errors.Is(err, bots.ErrForbidden), errors.Is(err, bots.ErrNotFound), errors.Is(err, idempotency.ErrConflict), errors.Is(err, idempotency.ErrExpired), errors.Is(err, messages.ErrTooLarge), errors.Is(err, messages.ErrInvalid), errors.Is(err, messages.ErrUnsupported), errors.Is(err, messages.ErrReplyUnavailable):
+		case errors.Is(err, bots.ErrForbidden), errors.Is(err, bots.ErrNotFound), errors.Is(err, idempotency.ErrConflict), errors.Is(err, idempotency.ErrExpired), errors.Is(err, messages.ErrTooLarge), errors.Is(err, messages.ErrInvalid), errors.Is(err, messages.ErrUnsupported), errors.Is(err, messages.ErrReplyUnavailable), errors.Is(err, messages.ErrEditAttachmentUnavailable):
 			messageError(w, err)
 		default:
 			access.SessionError(w, err)
@@ -74,11 +74,10 @@ func (h *MessageHandler) CreateClientMessage(w http.ResponseWriter, r *http.Requ
 		botError(w, 503, "SERVICE_UNAVAILABLE")
 		return
 	}
-	m := out.Message
 	botJSON(w, 201, struct {
 		Message    messageResponse `json:"message"`
 		DeliveryID string          `json:"delivery_id"`
-	}{messageResponse{m.ID, m.BotID, strconv.FormatInt(m.BotSeq, 10), m.Revision, m.Sender, m.Format, m.Text, []messages.AttachmentReference{}, m.OriginalReplyToMessageID, [][]messages.Button{}, m.CreatedAt, m.UpdatedAt}, out.Delivery.DeliveryID})
+	}{createdMessageResponse(out), out.Delivery.DeliveryID})
 }
 
 func (h *MessageHandler) CreateBotMessage(w http.ResponseWriter, r *http.Request) {
@@ -101,12 +100,16 @@ func (h *MessageHandler) CreateBotMessage(w http.ResponseWriter, r *http.Request
 		messageError(w, err)
 		return
 	}
+	botJSON(w, 201, createdMessageResponse(out))
+}
+
+func createdMessageResponse(out messages.Created) messageResponse {
 	m := out.Message
 	refs := out.Attachments
 	if refs == nil {
 		refs = []messages.AttachmentReference{}
 	}
-	botJSON(w, 201, messageResponse{m.ID, m.BotID, strconv.FormatInt(m.BotSeq, 10), m.Revision, m.Sender, m.Format, m.Text, refs, m.OriginalReplyToMessageID, [][]messages.Button{}, m.CreatedAt, m.UpdatedAt})
+	return messageResponse{m.ID, m.BotID, strconv.FormatInt(m.BotSeq, 10), m.Revision, m.Sender, m.Format, m.Text, refs, m.OriginalReplyToMessageID, [][]messages.Button{}, m.CreatedAt, m.UpdatedAt}
 }
 
 func authorizeBotMessageSend(w http.ResponseWriter, r *http.Request, repo *bots.Repository) (bots.Identity, bool) {

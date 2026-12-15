@@ -34,7 +34,7 @@ type Button struct {
 }
 
 // CreateRequest 对应冻结创建载荷，传输层仍须拒绝未知字段及非法 null。
-// Bot API 支持同 Bot 回复与附件，按钮仍未接通。
+// 管理员和 Bot API 支持同 Bot 回复与附件，按钮仍未接通。
 type CreateRequest struct {
 	Format           string                `json:"format"`
 	Text             string                `json:"text"`
@@ -134,8 +134,8 @@ func (r *Repository) CreateIdempotentAdministratorTx(ctx context.Context, tx *sq
 		return Created{}, bots.ErrForbidden
 	}
 	scope := idempotency.Scope{Identity: "administrator", Operation: CreateClientMessage, Key: key}
-	return r.createIdempotentTx(ctx, tx, scope, botID, in, func(input TextInput, _ []AttachmentReference) (Created, error) {
-		return r.CreateAdministratorTx(ctx, tx, input)
+	return r.createIdempotentTx(ctx, tx, scope, botID, in, func(input TextInput, refs []AttachmentReference) (Created, error) {
+		return r.createTx(ctx, tx, input, Administrator, refs)
 	}, targets)
 }
 
@@ -145,7 +145,7 @@ func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope i
 	}
 	// 合法 UUID 统一大小写。无效输入仍按原字段查重，保持同键异载荷冲突优先。
 	var attachmentErr error
-	if scope.Operation == CreateBotMessage && len(in.Attachments) > 0 {
+	if scope.Operation != CreateWebhookMessage && len(in.Attachments) > 0 {
 		var refs []AttachmentReference
 		refs, attachmentErr = normalizeEditAttachments(in.Attachments)
 		if attachmentErr == nil {
@@ -174,7 +174,7 @@ func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope i
 	if attachmentErr != nil {
 		return Created{}, attachmentErr
 	}
-	if (len(in.Attachments) != 0 && scope.Operation != CreateBotMessage) || len(in.Buttons) != 0 || (scope.Operation == CreateWebhookMessage && in.ReplyToMessageID != nil) {
+	if (len(in.Attachments) != 0 && scope.Operation == CreateWebhookMessage) || len(in.Buttons) != 0 || (scope.Operation == CreateWebhookMessage && in.ReplyToMessageID != nil) {
 		return Created{}, ErrUnsupported
 	}
 	out, err := create(TextInput{BotID: botID, Format: in.Format, Text: in.Text, ReplyToMessageID: in.ReplyToMessageID, PushTargets: targets}, in.Attachments)

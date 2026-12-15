@@ -220,7 +220,7 @@ func TestMessageReferencesProductionValidation(t *testing.T) {
 			for _, tc := range []struct {
 				body   string
 				status int
-			}{{referenceBody(foreignID), 404}, {referenceBody(referenceMissing), 404}, {referenceBody(strings.ToUpper(referenceMissing)), 404}, {referenceBody("bad"), 422}, {referenceBody(""), 422}, {referenceBody("dddddddd-dddd-1ddd-8ddd-dddddddddddd"), 422}, {`{"format":"plain","text":"x","reply_to_message_id":12}`, 400}, {`{"format":"plain","text":"x","reply_to_message_id":{}}`, 400}, {`{"format":"plain","text":"x","reply_to_message_id":[]}`, 400}, {`{"format":"plain","text":"x","attachments":[{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","kind":"file"}]}`, 422}, {`{"format":"plain","text":"x","buttons":[[{"id":"b","label":"x","url":"https://example.invalid"}]]}`, 422}} {
+			}{{referenceBody(foreignID), 404}, {referenceBody(referenceMissing), 404}, {referenceBody(strings.ToUpper(referenceMissing)), 404}, {referenceBody("bad"), 422}, {referenceBody(""), 422}, {referenceBody("dddddddd-dddd-1ddd-8ddd-dddddddddddd"), 422}, {`{"format":"plain","text":"x","reply_to_message_id":12}`, 400}, {`{"format":"plain","text":"x","reply_to_message_id":{}}`, 400}, {`{"format":"plain","text":"x","reply_to_message_id":[]}`, 400}, {`{"format":"plain","text":"x","attachments":[{"id":"dddddddd-dddd-4ddd-8ddd-dddddddddddd","kind":"file"}]}`, 404}, {`{"format":"plain","text":"x","attachments":[{"id":"bad","kind":"file"}]}`, 422}, {`{"format":"plain","text":"x","buttons":[[{"id":"b","label":"x","url":"https://example.invalid"}]]}`, 422}} {
 				state := clientMessageState(t, f.store)
 				status, raw, h := referenceRequest(f, c, admin, referenceKey, tc.body)
 				assertBotResponse(t, status, tc.status, raw, h)

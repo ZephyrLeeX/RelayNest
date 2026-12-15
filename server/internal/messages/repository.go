@@ -206,7 +206,7 @@ func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sen
 	m.CreatedChangeSeq = &createdSeq
 	out := Created{Message: m, Attachments: refs, LastChangeSeq: createdSeq}
 	if sender == Administrator {
-		out.Delivery, err = r.enqueueDelivery(ctx, tx, m, &out.LastChangeSeq)
+		out.Delivery, err = r.enqueueDelivery(ctx, tx, m, refs, &out.LastChangeSeq)
 		if err != nil {
 			return Created{}, err
 		}
