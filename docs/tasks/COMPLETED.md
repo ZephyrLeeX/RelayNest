@@ -28,6 +28,20 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-wait"></a>
+
+### BE-06-01-WAIT 内部长轮询
+
+- 2026-12-14 `done`。实施 `/root/poll` 在 `afcec89d` 提交 `263c64b0d428801a9c396ce942102ff28714667a`。A01 `/root/poll_review` 静态独审 PASS。I01 `/root/refs_i` 从 `7a1ed6ae` 接入 `d3b9b50a4a229c95c2af81b7a45734d2c09ee5f3`，两个文件补丁一致。delivery 全包普通和 Race、vet、fmt、diff 和真实 embed 通过。实施首次在错误目录核验 embed 失败，树根复核通过。
+- 等待不持写事务，进程内同 Bot 跨 Store 共用两个等待名额，取消释放。提示合并 100ms，丢失时 2 秒复核，超时末查。30 秒限等待，写门与末查受请求上下文约束。公开 HTTP 和大队列性能另验。
+
+<a id="g5-refs"></a>
+
+### BE-05-02-REFS 普通投递的附件保护
+
+- 2026-12-14 `done`。实施 `/root/refs`、A01 `/root/refs_review` PASS、I01 `/root/refs_i` 从 `afcec89d` 快进至受审 `7a1ed6ae60a1656c355843171fb71bab5e15da57`。0020 通过普通投递创建快照建立同 Bot、同类型、ready 的附件引用和反向索引，兼容旧空数据，四种未完成状态均保护。回调沿用独立保护，不新增下载授权。
+- 实施覆盖重启和 2,000 条批量写入。A01 独立 SQLite 升级回滚、跨域拒绝、双连接 WAL 清理竞争、级联和反查索引通过。I01 定向普通与 Race、8 包迁移兼容、vet、fmt、diff 和 embed 通过。管理员附件写入、领取授权及 ACK 释放另验。
+
 <a id="g5-expiry"></a>
 
 ### BE-06-01-EXPIRY 领取事务内回收过期租约
