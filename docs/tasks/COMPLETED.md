@@ -28,6 +28,14 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-get"></a>
+
+### BE-05-02 附件关联与保护及 BE-05-03 下载
+
+- 2026-12-15 P05-06、P05-07 顺序验收 `done`。依赖 [Bot 关联](#g5-app-attach)、[投递保护](#g5-refs)、[管理员附件](#g5-admin-attach)、[授权查询](#g5-access)、[下载引用](#g5-download-ref) 和已集成上传、编辑与回调。用户确认 send 仅本 Bot 当前 application 消息仍引用的 ready 附件；receive 仅本 Bot 当前凭据代次有效租约内普通事件所需附件，超时或 ACK 后失效。回调保护点击时父附件，不增加下载权。
+- 实施 `/root/get15` 从 `ef57419c885007c7ba8da178a99fb4f5dd86e333` 提交 `3316ec79f22e9b26740af3de1eb524ec76e00f1b`。首轮创建带按钮 422、夹具编译与重复关闭、POST 尾斜杠路由回归均已修正。A01 `/root/get_a15` 在非规范 GET 复现 307 查询串回显 GET-01，未见越权读取。F01 `/root/fix_get15` 提交 `da21c6e1660fee8ee875ccbeb95c40775d3c6afd`。A02 全链 PASS，GET-01 CLOSED，独立 TLS 40 组别名均拒绝且不回显，首字节前取消也释放下载引用。
+- I01 `/root/int15` 从 `ef57419c` 精确快进上述两提交。HTTPS、SQLite 和文件组合覆盖 Bot 优先分流、停用不回退、会话和实例复核、租约代次、条件请求、单多 Range、ETag、响应头、软链接、缺件和并发保护。Go 1.27.3 CGO，三包下载及附件普通与 Race、消息关联普通、mod verify、vet、build、fmt、diff 与真实 embed 均通过。全服普通 21 包、646 顶层、3,360 个唯一身份，无跳过，迁移包无测试。full.json SHA256 `c4ad12d62ec293666dfcfe3223c1f53221a8e7516f991b9872adcc5c8dfd73ba`。未单跑全服 Race。清理标记及 ACK 终态使用事务夹具，生产清理、真实 ACK 另验。下载引用限单进程多 Store。
+
 <a id="g5-download-ref"></a>
 
 ### BE-05-02-DOWNLOAD-REF 下载引用和文件打开

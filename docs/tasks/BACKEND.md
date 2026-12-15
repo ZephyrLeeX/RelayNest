@@ -2,7 +2,7 @@
 
 ## 2026-12-14 后端恢复入口
 
-本轮自 GitHub `27463924` 接续，[BE-04-05](COMPLETED.md#g5-be04-callback) 与 [BE-06-01](COMPLETED.md#g5-claim-http) 已通过独立组合验收。迁移已用至 0021。附件关联、授权查询与下载引用已集成至 `8ec2f917`，真实下载和跨入口验收仍待完成。BE-10-02 仍需真实清理组合。下方早期记录仅供追溯。
+本轮自 GitHub `27463924` 接续，[BE-04-05](COMPLETED.md#g5-be04-callback)、[BE-06-01](COMPLETED.md#g5-claim-http) 和 [BE-05-02、BE-05-03](COMPLETED.md#g5-get) 已完成，迁移已用至 0021。下载组合 `da21c6e1` 全服普通 3,360 个测试身份通过。下一步 ACK、Webhook 和附件恢复。BE-10-02 仍需真实清理组合。下方早期记录仅供追溯。
 
 ## 历史恢复入口：Debian → Arch Linux（2026-11-18）
 
@@ -293,34 +293,13 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-05-02 附件关联权限与保护引用
 
-- [下载引用](COMPLETED.md#g5-download-ref)已完成，HTTP 与正式清理另验。
-- 2026-12-15 用户确认 send 限本 Bot 当前 application 消息仍引用的 ready 附件。receive 限本 Bot 当前凭据代次有效租约内普通消息事件必需的附件，超时或 ACK 即失效。两种授权分别核验。
-- [事务内授权查询](COMPLETED.md#g5-access)已完成。真实 HTTP 分流、文件保护与组合验收仍待完成。
-- 2026-12-14 用户确认，点击时该版父消息的附件仅作内部保护。领取回调本身不额外授予下载权，普通消息事件按已领取快照授权。BE-05-03 下载入口沿用本边界。
-
-- 完成追加依赖（不改变上述开工依赖）：[已完成 BE-01 现有后端父范围](COMPLETED.md#g5-be01)；基础准备可先进行，真实全范围收口必须满足。
-
-- 2026-12-14 `P05-06` 未开始 → ready → running。[Bot 创建消息的附件关联](COMPLETED.md#g5-app-attach)已完成。[普通投递保护](COMPLETED.md#g5-refs)已集成，[管理员附件写入](COMPLETED.md#g5-admin-attach)已集成。
-- 依赖：`BE-04-02`、`BE-05-01`、`BE-04-05`。
-- 允许范围：`server/internal/attachments/**`、`server/internal/messages/**`、`server/migrations/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-关联与消息/编辑/投递更新同事务；覆盖ready→关联竞态、引用增减和pending/leased/failed保护。receive-only只能下载已领取事件必需附件，不能任意浏览本Bot附件；跨Bot绑定拒绝。真实HTTP授权消费BE-01完整绑定/BOT01发现，匹配后拒绝不降级，存储故障503；未实现路由不得提前写已验收。
+已完成[消息关联、投递保护与下载授权组合](COMPLETED.md#g5-get)。回调的父附件仅供保护。真实 ACK 释放由 BE-06-02 验收。
 
 <a id="be-05-03"></a>
 
 ### BE-05-03 附件下载 Range 和安全响应
 
-- 完成追加依赖（不改变上述开工依赖）：[已完成 BE-01 现有后端父范围](COMPLETED.md#g5-be01)；基础准备可先进行，真实全范围收口必须满足。
-
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P05-07`；类型：有限 leaf；状态：未开始。
-- 依赖：`BE-05-02`。
-- 允许范围：`server/internal/attachments/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-下载先授权资源域再打开文件；覆盖Range/ETag/下载租约、内容类型/安全文件名，路径穿越、symlink和物理路径泄漏拒绝。仅两附件端点按BE-01 Bot-first分流；NoMatch后Android先ID/会话同快照，Matched后停用/能力/资源域/代次拒绝不回退；不得先读Range或附件求BotID。真实HTTP+SQLite+文件组合必须验证资源/下载并发及保护租约释放，不能只做文件单测。
+已完成[真实 HTTPS 下载与文件保护](COMPLETED.md#g5-get)。正式孤儿扫描和清理另验。
 
 <a id="be-05-04"></a>
 
