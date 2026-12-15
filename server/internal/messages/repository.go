@@ -109,7 +109,7 @@ func (r *Repository) CreateApplicationTx(ctx context.Context, tx *sql.Tx, identi
 	if identity.Kind() == bots.WebhookKey && in.ReplyToMessageID != nil {
 		return Created{}, ErrUnsupported
 	}
-	return r.createTx(ctx, tx, in, Application, nil)
+	return r.createTx(ctx, tx, in, Application, nil, nil)
 }
 
 // CreateAdministratorTx 仅供受信业务在 auth.SessionStore.WithAuthorizedWrite 的同一
@@ -126,7 +126,7 @@ func (r *Repository) CreateAdministratorTx(ctx context.Context, tx *sql.Tx, in T
 	if !enabled || !receive {
 		return Created{}, bots.ErrForbidden
 	}
-	return r.createTx(ctx, tx, in, Administrator, nil)
+	return r.createTx(ctx, tx, in, Administrator, nil, nil)
 }
 
 func requireOne(result sql.Result, err error) error {
@@ -143,11 +143,11 @@ func requireOne(result sql.Result, err error) error {
 	return nil
 }
 
-func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sender Sender, refs []AttachmentReference) (Created, error) {
+func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sender Sender, refs []AttachmentReference, buttons []byte) (Created, error) {
 	if len(in.Attachments) != 0 {
 		return Created{}, ErrUnsupported
 	}
-	if in.BotID == "" || (in.Format != "plain" && in.Format != "markdown") || (len(in.Text) == 0 && len(refs) == 0) || len(in.Text) > 64*1024 || !utf8.ValidString(in.Text) || len(in.PushTargets) > 100 {
+	if in.BotID == "" || (in.Format != "plain" && in.Format != "markdown") || (len(in.Text) == 0 && len(refs) == 0 && len(buttons) == 0) || len(in.Text) > 64*1024 || !utf8.ValidString(in.Text) || len(in.PushTargets) > 100 {
 		return Created{}, ErrInvalid
 	}
 	if len(refs) > 0 {
@@ -186,9 +186,12 @@ func (r *Repository) createTx(ctx context.Context, tx *sql.Tx, in TextInput, sen
 	if err = requireOne(tx.ExecContext(ctx, "UPDATE bots SET bot_seq=? WHERE id=? AND bot_seq=?", seq+1, in.BotID, seq)); err != nil {
 		return Created{}, err
 	}
-	m := Message{ID: id, BotID: in.BotID, BotSeq: seq + 1, Sender: sender, Revision: 1, Format: in.Format, Text: in.Text, ButtonsJSON: []byte("[]"), ReplyToMessageID: reply, OriginalReplyToMessageID: reply, CreatedAt: now, UpdatedAt: now}
+	if len(buttons) == 0 {
+		buttons = []byte("[]")
+	}
+	m := Message{ID: id, BotID: in.BotID, BotSeq: seq + 1, Sender: sender, Revision: 1, Format: in.Format, Text: in.Text, ButtonsJSON: buttons, ReplyToMessageID: reply, OriginalReplyToMessageID: reply, CreatedAt: now, UpdatedAt: now}
 	stamp := now.Format(time.RFC3339Nano)
-	if err = requireOne(tx.ExecContext(ctx, `INSERT INTO messages(id,bot_id,bot_seq,sender,revision,format,text,buttons_json,reply_to_message_id,original_reply_to_message_id,created_at,updated_at) VALUES(?,?,?,?,1,?,?,'[]',?,?,?,?)`, id, in.BotID, m.BotSeq, sender, m.Format, m.Text, reply, reply, stamp, stamp)); err != nil {
+	if err = requireOne(tx.ExecContext(ctx, `INSERT INTO messages(id,bot_id,bot_seq,sender,revision,format,text,buttons_json,reply_to_message_id,original_reply_to_message_id,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?,?,?,?,?)`, id, in.BotID, m.BotSeq, sender, m.Format, m.Text, string(m.ButtonsJSON), reply, reply, stamp, stamp)); err != nil {
 		return Created{}, err
 	}
 	if len(refs) > 0 {

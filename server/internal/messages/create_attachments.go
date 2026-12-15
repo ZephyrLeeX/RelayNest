@@ -12,11 +12,22 @@ import (
 )
 
 // 回调和幂等写入完成后，复核初始关联与回执。重放不再要求首版附件存在。
-func (r *Repository) verifyCreateAttachmentsTx(ctx context.Context, tx *sql.Tx, scope idempotency.Scope, record idempotency.Record, out Created) error {
+func (r *Repository) verifyCreateSnapshotTx(ctx context.Context, tx *sql.Tx, scope idempotency.Scope, record idempotency.Record, out Created) error {
 	m := out.Message
 	snapshot, err := editStoredSnapshotTx(ctx, tx, m.BotID, m.ID)
 	if err != nil {
 		return err
+	}
+	if scope.Operation == CreateWebhookMessage {
+		var reply any
+		if m.ReplyToMessageID != nil {
+			reply = *m.ReplyToMessageID
+		}
+		stamp := m.CreatedAt.Format(time.RFC3339Nano)
+		expected := [13]any{m.ID, m.BotID, m.BotSeq, int64(out.LastChangeSeq), string(m.Sender), m.Revision, m.Format, m.Text, string(m.ButtonsJSON), reply, reply, stamp, stamp}
+		if snapshot.reply.present || snapshot.message != expected {
+			return ErrAffectedRows
+		}
 	}
 	if !slices.Equal(snapshot.attachments, editAttachmentSnapshot(m.BotID, out.Attachments)) {
 		return ErrAffectedRows

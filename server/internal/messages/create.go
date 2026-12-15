@@ -1,12 +1,14 @@
 package messages
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"relaynest/server/internal/bots"
@@ -34,7 +36,7 @@ type Button struct {
 }
 
 // CreateRequest 对应冻结创建载荷，传输层仍须拒绝未知字段及非法 null。
-// 管理员和 Bot API 支持同 Bot 回复与附件，按钮仍未接通。
+// 仅 Webhook 幂等创建入口支持按钮。
 type CreateRequest struct {
 	Format           string                `json:"format"`
 	Text             string                `json:"text"`
@@ -96,7 +98,23 @@ func (r *Repository) CreateIdempotentApplicationTx(ctx context.Context, tx *sql.
 	if tx == nil {
 		return Created{}, ErrInvalid
 	}
-	if err := bots.AuthorizeTx(ctx, tx, identity, identity.BotID(), bots.Send); err != nil {
+	// 仅检查目标 Bot 能接收点击事件，Webhook 本身没有领取权限。
+	authorize := func() error {
+		if err := bots.AuthorizeTx(ctx, tx, identity, identity.BotID(), bots.Send); err != nil {
+			return err
+		}
+		if identity.Kind() == bots.WebhookKey && editHasCallback(in.Buttons) {
+			var receive bool
+			if err := tx.QueryRowContext(ctx, "SELECT can_receive FROM bots WHERE id=?", identity.BotID()).Scan(&receive); err != nil {
+				return err
+			}
+			if !receive {
+				return bots.ErrForbidden
+			}
+		}
+		return nil
+	}
+	if err := authorize(); err != nil {
 		return Created{}, err
 	}
 	op := CreateBotMessage
@@ -104,14 +122,12 @@ func (r *Repository) CreateIdempotentApplicationTx(ctx context.Context, tx *sql.
 		op = CreateWebhookMessage
 	}
 	scope := idempotency.Scope{Identity: "bot:" + identity.BotID(), Operation: op, Key: key}
-	out, err := r.createIdempotentTx(ctx, tx, scope, identity.BotID(), in, func(input TextInput, refs []AttachmentReference) (Created, error) {
-		return r.createTx(ctx, tx, input, Application, refs)
-	}, targets)
+	out, err := r.createIdempotentTx(ctx, tx, scope, identity.BotID(), in, Application, targets)
 	if err != nil {
 		return Created{}, err
 	}
 	// 首次创建回调及回执落库后再次确认凭据代次与发送权限。
-	if err := bots.AuthorizeTx(ctx, tx, identity, identity.BotID(), bots.Send); err != nil {
+	if err := authorize(); err != nil {
 		return Created{}, err
 	}
 	return out, nil
@@ -134,22 +150,35 @@ func (r *Repository) CreateIdempotentAdministratorTx(ctx context.Context, tx *sq
 		return Created{}, bots.ErrForbidden
 	}
 	scope := idempotency.Scope{Identity: "administrator", Operation: CreateClientMessage, Key: key}
-	return r.createIdempotentTx(ctx, tx, scope, botID, in, func(input TextInput, refs []AttachmentReference) (Created, error) {
-		return r.createTx(ctx, tx, input, Administrator, refs)
-	}, targets)
+	return r.createIdempotentTx(ctx, tx, scope, botID, in, Administrator, targets)
 }
 
-func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope idempotency.Scope, botID string, in CreateRequest, create func(TextInput, []AttachmentReference) (Created, error), targets []PushTarget) (Created, error) {
+func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope idempotency.Scope, botID string, in CreateRequest, sender Sender, targets []PushTarget) (Created, error) {
 	if err := validateCreate(botID, scope.Key, in); err != nil {
 		return Created{}, err
 	}
 	// 合法 UUID 统一大小写。无效输入仍按原字段查重，保持同键异载荷冲突优先。
 	var attachmentErr error
-	if scope.Operation != CreateWebhookMessage && len(in.Attachments) > 0 {
+	if len(in.Attachments) > 0 {
 		var refs []AttachmentReference
 		refs, attachmentErr = normalizeEditAttachments(in.Attachments)
 		if attachmentErr == nil {
 			in.Attachments = refs
+		}
+	}
+	var buttons []byte
+	if scope.Operation == CreateWebhookMessage {
+		// 在计算摘要前拒绝非法 UTF-8，避免与合法替代字符共用同一回执。
+		if len(in.Buttons) > 0 {
+			validated, err := validateButtons(in.Buttons)
+			if err != nil {
+				return Created{}, err
+			}
+			buttons = validated
+		}
+		if in.ReplyToMessageID != nil {
+			reply := strings.ToLower(*in.ReplyToMessageID)
+			in.ReplyToMessageID = &reply
 		}
 	}
 	digest, err := createDigest(botID, in)
@@ -168,21 +197,33 @@ func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope i
 		if !slices.Equal(original.Attachments, in.Attachments) || original.Message.BotID != botID || original.Message.ID != record.MessageID {
 			return Created{}, ErrAffectedRows
 		}
+		if scope.Operation == CreateWebhookMessage {
+			m := original.Message
+			if len(buttons) == 0 {
+				buttons = []byte("[]")
+			}
+			if m.Sender != Application || m.Revision != 1 || m.Format != in.Format || m.Text != in.Text ||
+				!bytes.Equal(m.ButtonsJSON, buttons) || !sameReply(m.ReplyToMessageID, in.ReplyToMessageID) ||
+				!sameReply(m.OriginalReplyToMessageID, in.ReplyToMessageID) || original.Delivery != nil || record.DeliveryID != nil ||
+				m.CreatedChangeSeq == nil || *m.CreatedChangeSeq != original.LastChangeSeq {
+				return Created{}, ErrAffectedRows
+			}
+		}
 		return original, nil
 	}
 	// 仅首次创建校验附件并读取当前资源，重放不依赖首版附件仍然存在。
 	if attachmentErr != nil {
 		return Created{}, attachmentErr
 	}
-	if (len(in.Attachments) != 0 && scope.Operation == CreateWebhookMessage) || len(in.Buttons) != 0 || (scope.Operation == CreateWebhookMessage && in.ReplyToMessageID != nil) {
+	if len(in.Buttons) != 0 && scope.Operation != CreateWebhookMessage {
 		return Created{}, ErrUnsupported
 	}
-	out, err := create(TextInput{BotID: botID, Format: in.Format, Text: in.Text, ReplyToMessageID: in.ReplyToMessageID, PushTargets: targets}, in.Attachments)
+	out, err := r.createTx(ctx, tx, TextInput{BotID: botID, Format: in.Format, Text: in.Text, ReplyToMessageID: in.ReplyToMessageID, PushTargets: targets}, sender, in.Attachments, buttons)
 	if err != nil {
 		return Created{}, err
 	}
 	// 查重命中已提前返回；管理员 delivery 已追加，使用最终水位快照，不追补旧事件。
-	if r.firstCreate != nil && scope.Operation != CreateWebhookMessage {
+	if r.firstCreate != nil {
 		if err = r.firstCreate(ctx, tx, out); err != nil {
 			return Created{}, err
 		}
@@ -198,10 +239,12 @@ func (r *Repository) createIdempotentTx(ctx context.Context, tx *sql.Tx, scope i
 	if err = idempotency.InsertTx(ctx, tx, scope, record); err != nil {
 		return Created{}, err
 	}
-	if len(in.Attachments) > 0 {
-		if err := r.verifyCreateAttachmentsTx(ctx, tx, scope, record, out); err != nil {
+	if len(in.Attachments) > 0 || scope.Operation == CreateWebhookMessage {
+		if err := r.verifyCreateSnapshotTx(ctx, tx, scope, record, out); err != nil {
 			return Created{}, err
 		}
 	}
 	return out, nil
 }
+
+func sameReply(a, b *string) bool { return a == b || (a != nil && b != nil && *a == *b) }

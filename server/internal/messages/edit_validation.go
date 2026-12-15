@@ -17,11 +17,15 @@ func validateEditTextButtons(in EditTextButtonsInput) (json.RawMessage, error) {
 	if len(in.Text) > 64*1024 {
 		return nil, ErrTooLarge
 	}
-	if len(in.Buttons) > 10 {
+	return validateButtons(in.Buttons)
+}
+
+func validateButtons(buttons [][]Button) (json.RawMessage, error) {
+	if len(buttons) > 10 {
 		return nil, ErrInvalid
 	}
 	ids := make(map[string]bool)
-	for _, row := range in.Buttons {
+	for _, row := range buttons {
 		if len(row) < 1 || len(row) > 5 {
 			return nil, ErrInvalid
 		}
@@ -51,7 +55,6 @@ func validateEditTextButtons(in EditTextButtonsInput) (json.RawMessage, error) {
 			}
 		}
 	}
-	buttons := in.Buttons
 	if buttons == nil {
 		buttons = [][]Button{}
 	}

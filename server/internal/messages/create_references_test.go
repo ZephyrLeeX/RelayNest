@@ -94,7 +94,7 @@ func TestReferenceCreateRecoveryAndDomains(t *testing.T) {
 	}
 }
 
-func TestReferenceWebhookRemainsUnsupported(t *testing.T) {
+func TestReferenceWebhookIdempotentOnly(t *testing.T) {
 	f := setupMessages(t)
 	source, err := f.r.CreateApplication(messageContext, f.identity, f.input())
 	if err != nil {
@@ -104,9 +104,13 @@ func TestReferenceWebhookRemainsUnsupported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	foreign, err := idemAdmin(f, f.bbot.Bot.ID, idemKey, request())
+	if err != nil {
+		t.Fatal(err)
+	}
 	before := idemState(t, f.s)
-	if _, err = f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, replyRequest(source.Message.ID), nil); !errors.Is(err, ErrUnsupported) {
-		t.Fatal("Webhook reply enabled", err)
+	if _, err = f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, replyRequest(foreign.Message.ID), nil); !errors.Is(err, ErrReplyUnavailable) {
+		t.Fatal(err)
 	}
 	in := f.input()
 	in.ReplyToMessageID = &source.Message.ID
@@ -115,6 +119,10 @@ func TestReferenceWebhookRemainsUnsupported(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, idemState(t, f.s)) {
 		t.Fatal("Webhook rejection wrote")
+	}
+	out, err := f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, replyRequest(source.Message.ID), nil)
+	if err != nil || out.Message.ReplyToMessageID == nil || *out.Message.ReplyToMessageID != source.Message.ID {
+		t.Fatal(err)
 	}
 }
 

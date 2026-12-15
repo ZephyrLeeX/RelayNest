@@ -92,16 +92,35 @@ func TestCreateAttachmentsIsolation(t *testing.T) {
 	}
 	file := readyEditAttachment(t, f, f.a.Bot.ID, editFileID, "file")
 	in := CreateRequest{Format: "plain", Attachments: []AttachmentReference{file}}
+	foreign := readyEditAttachment(t, f, f.bbot.Bot.ID, editImageID, "image")
 	before := editSnapshot(t, f.other)
 	bad := CreateRequest{Format: "plain", Attachments: []AttachmentReference{file, file}}
 	if _, err := idemAdmin(f, f.a.Bot.ID, idemKey, bad); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
-	if _, err := f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, in, nil); !errors.Is(err, ErrUnsupported) {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		refs []AttachmentReference
+		want error
+	}{
+		{bad.Attachments, ErrInvalid},
+		{[]AttachmentReference{foreign}, ErrEditAttachmentUnavailable},
+		{[]AttachmentReference{{ID: file.ID, Kind: "image"}}, ErrInvalid},
+	} {
+		if _, err := f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, CreateRequest{Format: "plain", Attachments: tc.refs}, nil); !errors.Is(err, tc.want) {
+			t.Fatal(err)
+		}
 	}
 	if !reflect.DeepEqual(before, editSnapshot(t, f.other)) {
-		t.Fatal("未开放入口写入")
+		t.Fatal("无效附件写入")
+	}
+	execMessages(t, f.s, "UPDATE attachments SET state='missing' WHERE id=?", file.ID)
+	if _, err := f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, in, nil); !errors.Is(err, ErrEditAttachmentUnavailable) {
+		t.Fatal(err)
+	}
+	execMessages(t, f.s, "UPDATE attachments SET state='ready' WHERE id=?", file.ID)
+	out, err := f.r.CreateIdempotentApplication(messageContext, webhook, idemKey, in, nil)
+	if err != nil || !reflect.DeepEqual(out.Attachments, in.Attachments) {
+		t.Fatal(err)
 	}
 }
 
