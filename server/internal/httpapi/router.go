@@ -144,8 +144,15 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 在 ServeMux 清理路径前拒绝探测别名和非规范下载路径，避免重定向复制查询串。
 		escaped := r.URL.EscapedPath()
-		download := (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(escaped, "/api/v1/attachments/")
-		if redirectsToInstanceProbe(escaped) || download && path.Clean(escaped) != escaped {
+		cleaned := path.Clean(escaped)
+		changed := cleaned != escaped
+		// ServeMux 还会保留尾斜杠，下载路径自身带尾斜杠也要拒绝。
+		if strings.HasSuffix(escaped, "/") && cleaned != "/" {
+			cleaned += "/"
+		}
+		download := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			changed && (hasDownloadPrefix(escaped) || hasDownloadPrefix(cleaned))
+		if redirectsToInstanceProbe(escaped, cleaned) || download {
 			probeHeaders(w)
 			probeError(w, 400, "INVALID_REQUEST", "请求无效", false)
 			return
@@ -154,12 +161,24 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 	})
 }
 
-func redirectsToInstanceProbe(escapedPath string) bool {
-	cleaned := path.Clean(escapedPath)
-	// ServeMux 保留尾斜杠，且按段解码匹配；编码斜杠不能成为路由分隔符。
-	if strings.HasSuffix(escapedPath, "/") && cleaned != "/" {
-		cleaned += "/"
+// 先按字面斜杠分段再解码，避免把段内的 %2F 当成路由分隔符。
+func hasDownloadPrefix(escaped string) bool {
+	rest, ok := strings.CutPrefix(escaped, "/")
+	if !ok {
+		return false
 	}
+	for _, want := range []string{"api", "v1", "attachments"} {
+		segment, tail, found := strings.Cut(rest, "/")
+		decoded, err := url.PathUnescape(segment)
+		if !found || err != nil || decoded != want {
+			return false
+		}
+		rest = tail
+	}
+	return true
+}
+
+func redirectsToInstanceProbe(escapedPath, cleaned string) bool {
 	if cleaned == escapedPath {
 		return false
 	}

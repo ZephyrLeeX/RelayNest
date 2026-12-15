@@ -71,6 +71,37 @@ func (f *downloadFixture) get(token string, headers map[string]string, want int,
 	return h
 }
 
+func TestAttachmentDownloadHTTPPathAliases(t *testing.T) {
+	f := downloadHTTP(t)
+	f.server.Client().CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, route := range []string{
+			"/api/v1/%61ttachments/./" + f.id,
+			"/api//v1/attachments/" + f.id,
+			"/tmp/../%61pi/%761/attachments/" + f.id,
+			"/api/v1/%61ttachments/../instance-other",
+			"/api//v1/attachments/",
+			f.route + "/",
+		} {
+			status, raw, h := f.admin(method, route+"?private=opaque", "")
+			if status != 400 || h.Get("Cache-Control") != "no-store" || h.Get("Location") != "" ||
+				!strings.HasPrefix(h.Get("Content-Type"), "application/json") ||
+				strings.Contains(fmt.Sprint(h)+raw, "opaque") ||
+				method == "GET" && (!json.Valid([]byte(raw)) || !strings.Contains(raw, "INVALID_REQUEST")) ||
+				method == "HEAD" && raw != "" {
+				t.Errorf("%s %s 状态 %d，缓存 %q，重定向回显 %t，正文回显 %t", method, route, status,
+					h.Get("Cache-Control"), strings.Contains(h.Get("Location"), "opaque"), strings.Contains(raw, "opaque"))
+			}
+		}
+	}
+	// 编码斜杠属于段内数据，不能把其他路径识别为下载路由。
+	status, _, h := f.admin("GET", "/api%2Fv1/attachments/./"+f.id, "")
+	if status != http.StatusTemporaryRedirect || h.Get("Location") == "" {
+		t.Fatalf("编码斜杠改变了原路由行为 %d", status)
+	}
+	f.get(f.android.Token, nil, 200, downloadBytes)
+}
+
 func TestAttachmentDownloadHTTPConditions(t *testing.T) {
 	f := downloadHTTP(t)
 	token := f.android.Token
