@@ -23,7 +23,17 @@ type expiredLease struct {
 
 // 每个领取事务至多回收一批本 Bot 当前代次的过期租约。先关闭游标再更新同一索引。
 func expireLeasesTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, now time.Time) (int, error) {
-	rows, err := tx.QueryContext(ctx, expiredQuery, identity.BotID(), identity.Generation(), now.Format(fixedUTC))
+	return expireGroupTx(ctx, tx, leaseGroup{identity.BotID(), identity.Generation()}, now)
+}
+
+// 分组键只限定租约范围，调用者须在同一写事务校验领取权限或扫描资格。
+type leaseGroup struct {
+	botID      string
+	generation int64
+}
+
+func expireGroupTx(ctx context.Context, tx *sql.Tx, group leaseGroup, now time.Time) (int, error) {
+	rows, err := tx.QueryContext(ctx, expiredQuery, group.botID, group.generation, now.Format(fixedUTC))
 	if err != nil {
 		return 0, err
 	}
@@ -43,14 +53,14 @@ func expireLeasesTx(ctx context.Context, tx *sql.Tx, identity bots.Identity, now
 		return 0, err
 	}
 	for _, l := range batch {
-		if err := l.expire(ctx, tx, identity, now); err != nil {
+		if err := l.expire(ctx, tx, group, now); err != nil {
 			return 0, err
 		}
 	}
 	return len(batch), nil
 }
 
-func (l expiredLease) expire(ctx context.Context, tx *sql.Tx, identity bots.Identity, now time.Time) error {
+func (l expiredLease) expire(ctx context.Context, tx *sql.Tx, group leaseGroup, now time.Time) error {
 	start, err := time.Parse(fixedUTC, l.start)
 	if err != nil || start.IsZero() || start.Year() < 1 || start.Format(fixedUTC) != l.start {
 		return ErrUnavailable
@@ -70,12 +80,12 @@ func (l expiredLease) expire(ctx context.Context, tx *sql.Tx, identity bots.Iden
 		}
 		state, due = "retry_wait", next.Format(time.RFC3339Nano)
 	}
-	botID := identity.BotID()
+	botID := group.botID
 	result, err := tx.ExecContext(ctx, `UPDATE deliveries SET state=?,state_version=state_version+1,
  attempt=attempt+1,next_attempt_at=?,lease_consumer_id=NULL,lease_token_hash=NULL,
  lease_started_at=NULL,lease_until=NULL,lease_credential_generation=NULL
  WHERE delivery_id=? AND bot_id=? AND state='leased' AND state_version=? AND attempt=?
- AND lease_credential_generation=? AND lease_until=?`, state, due, l.id, botID, l.version, l.attempt, identity.Generation(), l.end)
+ AND lease_credential_generation=? AND lease_until=?`, state, due, l.id, botID, l.version, l.attempt, group.generation, l.end)
 	if err != nil {
 		return err
 	}
