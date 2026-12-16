@@ -30,6 +30,11 @@ type ClaimHandlers interface {
 	ClaimEvents(http.ResponseWriter, *http.Request)
 }
 
+type DeliveryLeaseHandlers interface {
+	AckDelivery(http.ResponseWriter, *http.Request)
+	RenewDelivery(http.ResponseWriter, *http.Request)
+}
+
 type MessageHandlers interface {
 	CreateBotMessage(http.ResponseWriter, *http.Request)
 }
@@ -88,6 +93,10 @@ func New(h *health.Handler, authentication ...AuthHandlers) http.Handler {
 		}
 		if c, ok := a.(ClaimHandlers); ok {
 			mux.HandleFunc("POST /api/v1/bot/events/claim", c.ClaimEvents)
+		}
+		if l, ok := a.(DeliveryLeaseHandlers); ok {
+			mux.HandleFunc("POST /api/v1/bot/deliveries/{id}/ack", l.AckDelivery)
+			mux.HandleFunc("POST /api/v1/bot/deliveries/{id}/renew", l.RenewDelivery)
 		}
 		if m, ok := a.(MessageHandlers); ok {
 			mux.HandleFunc("POST /api/v1/bot/messages", m.CreateBotMessage)

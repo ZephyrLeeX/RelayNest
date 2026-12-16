@@ -187,11 +187,13 @@ func authenticationDependencies(ctx context.Context, path, externalOrigin string
 		}
 		return nil
 	})
+	claim := httpapi.NewClaimHandler(botRepo, delivery.NewPoller(store))
 	return store, &managementHandlers{
-		Handler:         auth.NewHandler(store, sessions, policy),
-		InstanceHandler: httpapi.NewInstanceHandler(store),
-		BotHandler:      httpapi.NewBotHandler(botRepo, botAuthorization(sessions, security)),
-		ClaimHandler:    httpapi.NewClaimHandler(botRepo, delivery.NewPoller(store)),
+		Handler:              auth.NewHandler(store, sessions, policy),
+		InstanceHandler:      httpapi.NewInstanceHandler(store),
+		BotHandler:           httpapi.NewBotHandler(botRepo, botAuthorization(sessions, security)),
+		ClaimHandler:         claim,
+		DeliveryLeaseHandler: httpapi.NewDeliveryLeaseHandler(claim, store),
 		// 未装配已核平台资格时仅拒vendor激活；FCM/none偏好与两通道登记仍独立可用。
 		DeviceHandler:       devices.NewHandlerWithPush(sessions, security, devices.NewPushRepository(store, sessions, nil)),
 		MessageHandler:      httpapi.NewMessageHandler(botRepo, messageRepo, clientMessageAuthorization(sessions, security)),
@@ -264,6 +266,7 @@ type managementHandlers struct {
 	*httpapi.InstanceHandler
 	*httpapi.BotHandler
 	*httpapi.ClaimHandler
+	*httpapi.DeliveryLeaseHandler
 	*httpapi.MessageHandler
 	*httpapi.MessageEditHandler
 	*httpapi.ReadHandler
