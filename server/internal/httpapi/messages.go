@@ -201,6 +201,9 @@ func decodeMessage(w http.ResponseWriter, r *http.Request) (messages.CreateReque
 			return fail(422, "VALIDATION_FAILED")
 		}
 	}
+	if !validEditButtonFields(fields["buttons"]) {
+		return fail(422, "VALIDATION_FAILED")
+	}
 	if in.Format != "plain" && in.Format != "markdown" {
 		return fail(422, "VALIDATION_FAILED")
 	}

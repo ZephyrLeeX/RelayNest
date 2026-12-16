@@ -281,8 +281,15 @@ func TestAssembledAlertCreateAdminAndWebhook(t *testing.T) {
 	headers := map[string]string{"Idempotency-Key": clientMessageKey}
 	status, raw, h = f.request("POST", "/api/v1/bot/messages", clientMessageBody, "android", bot.WebhookKey.Key, headers)
 	assertBotResponse(t, status, http.StatusUnauthorized, raw, h)
-	status, _, _ = f.request("POST", "/api/v1/webhooks/"+bot.Bot.ID, clientMessageBody, "android", bot.WebhookKey.Key, headers)
-	if status != http.StatusNotFound || alertCreateDBState(t, f) != before {
-		t.Fatal("Webhook 入口改变或写入数据库")
+	path := "/api/v1/webhooks/" + bot.Bot.ID
+	status, raw, h = f.request("POST", path, clientMessageBody, "bot", bot.APIToken.Token, headers)
+	assertBotResponse(t, status, http.StatusUnauthorized, raw, h)
+	if alertCreateDBState(t, f) != before {
+		t.Fatal("混用凭据写入数据库")
+	}
+	status, raw, h = f.request("POST", path, clientMessageBody, "bot", bot.WebhookKey.Key, headers)
+	assertBotResponse(t, status, http.StatusCreated, raw, h)
+	if assertHistoryMessage(t, raw).Sender != "application" || !reflect.DeepEqual(syncCreateJobs(t, f), jobs) {
+		t.Fatal("Webhook 消息身份异常或改变了推送任务")
 	}
 }
