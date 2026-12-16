@@ -12,10 +12,11 @@ import (
 // CreateWebhookMessage 只允许独立密钥向路径指定的 Bot 发送标准消息。
 func (h *MessageHandler) CreateWebhookMessage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("bot_id")
-	if !botID(id) {
+	if !idempotency.ValidKey(id) {
 		botError(w, 404, "RESOURCE_NOT_FOUND")
 		return
 	}
+	id = strings.ToLower(id)
 	auth := r.Header.Values("Authorization")
 	if len(auth) != 1 || len(r.CookiesNamed("relaynest_session")) != 0 {
 		botError(w, 401, "UNAUTHORIZED")

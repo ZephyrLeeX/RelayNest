@@ -191,7 +191,8 @@ func decodeMessage(w http.ResponseWriter, r *http.Request) (messages.CreateReque
 	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	d.DisallowUnknownFields()
-	if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF {
+	// 语法检查通过后再扫描原始转义，防止孤立代理项与真正的 U+FFFD 共用幂等摘要。
+	if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF || !validCallbackEscapes(raw) {
 		return fail(400, "INVALID_REQUEST")
 	}
 	var fields map[string]json.RawMessage

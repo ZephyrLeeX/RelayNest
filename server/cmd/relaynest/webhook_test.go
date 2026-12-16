@@ -135,3 +135,62 @@ func TestWebhookStrictJSON(t *testing.T) {
 		webhookReject(t, f, path, secret, body, headers, 413, "PAYLOAD_TOO_LARGE")
 	}
 }
+
+func TestWebhookUnicodeEscapes(t *testing.T) {
+	headers := map[string]string{"Idempotency-Key": clientMessageKey}
+	const payload = `{"format":"plain","text":"%s","buttons":[[{"id":"a","label":"b","callback_data":"%s"}]]}`
+	for name, body := range map[string]string{
+		"highText":     fmt.Sprintf(payload, `\uD800`, "x"),
+		"lowText":      fmt.Sprintf(payload, `\udfff`, "x"),
+		"highCallback": fmt.Sprintf(payload, "x", `\ud800`),
+		"lowCallback":  fmt.Sprintf(payload, "x", `\uDFFF`),
+		"truncated":    `{"format":"plain","text":"\uD8`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := botHTTP(t, nil)
+			bot := clientMessageBot(t, f)
+			path := "/api/v1/webhooks/" + bot.Bot.ID
+			webhookReject(t, f, path, bot.WebhookKey.Key, body, headers, 400, "INVALID_REQUEST")
+		})
+	}
+	f := botHTTP(t, nil)
+	bot := clientMessageBot(t, f)
+	path := "/api/v1/webhooks/" + bot.Bot.ID
+	const escaped = `\ud83d\uDE00\\ud800�`
+	const want = "😀\\ud800\uFFFD"
+	status, raw, h := f.request("POST", path, fmt.Sprintf(payload, escaped, escaped), "bot", bot.WebhookKey.Key, headers)
+	assertBotResponse(t, status, 201, raw, h)
+	m := assertHistoryMessage(t, raw)
+	if m.Text != want || len(m.Buttons) != 1 || len(m.Buttons[0]) != 1 || m.Buttons[0][0].CallbackData == nil || *m.Buttons[0][0].CallbackData != want {
+		t.Fatal("合法代理对、字面反斜杠或替换字符未原样保留")
+	}
+}
+
+func TestWebhookBotID(t *testing.T) {
+	f := botHTTP(t, nil)
+	bot, other := clientMessageBot(t, f), clientMessageBot(t, f)
+	const prefix = "/api/v1/webhooks/"
+	headers := map[string]string{"Idempotency-Key": clientMessageKey}
+	for name, id := range map[string]string{
+		"version": "00000000-0000-5000-8000-000000000000",
+		"variant": "00000000-0000-4000-7000-000000000000",
+		"invalid": "bad",
+	} {
+		t.Run(name, func(t *testing.T) {
+			webhookReject(t, f, prefix+id, bot.WebhookKey.Key, clientMessageBody, headers, 404, "RESOURCE_NOT_FOUND")
+		})
+	}
+	upper := prefix + strings.ToUpper(bot.Bot.ID)
+	status, first, h := f.request("POST", upper, clientMessageBody, "bot", bot.WebhookKey.Key, headers)
+	assertBotResponse(t, status, 201, first, h)
+	if assertHistoryMessage(t, first).BotID != bot.Bot.ID {
+		t.Fatal("大写路径未命中原 Bot")
+	}
+	webhookReject(t, f, upper, other.WebhookKey.Key, clientMessageBody, headers, 401, "UNAUTHORIZED")
+	before := alertCreateDBState(t, f)
+	status, replay, h := f.request("POST", prefix+bot.Bot.ID, clientMessageBody, "bot", bot.WebhookKey.Key, headers)
+	assertBotResponse(t, status, 201, replay, h)
+	if replay != first || before != alertCreateDBState(t, f) {
+		t.Fatal("同一 Bot 的大小写路径未重放同一回执")
+	}
+}
