@@ -42,16 +42,9 @@ func TestWebhookConcurrentRecovery(t *testing.T) {
 	in.ReplyToMessageID = &reply
 	in.Attachments = []AttachmentReference{{ID: strings.ToUpper(file.ID), Kind: file.Kind}}
 	var calls atomic.Int32
-	hook := func(ctx context.Context, tx *sql.Tx, out Created) error {
+	hook := func(context.Context, *sql.Tx, Created) error {
 		calls.Add(1)
-		var visible bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM messages m JOIN changes c ON c.change_seq=m.created_change_seq WHERE m.id=? AND c.change_seq=? AND NOT EXISTS(SELECT 1 FROM idempotency WHERE message_id=m.id))`, out.Message.ID, out.LastChangeSeq).Scan(&visible); err != nil {
-			return err
-		}
-		if !visible {
-			return errors.New("回调顺序异常")
-		}
-		return nil
+		return errors.New("Webhook 不应触发首次创建回调")
 	}
 	type result struct {
 		out Created
@@ -70,7 +63,7 @@ func TestWebhookConcurrentRecovery(t *testing.T) {
 	close(start)
 	a, b := <-done, <-done
 	first := a.out
-	if a.err != nil || b.err != nil || !reflect.DeepEqual(first, b.out) || calls.Load() != 1 || first.Delivery != nil || first.Message.Sender != Application || first.Message.ID == parent.Message.ID {
+	if a.err != nil || b.err != nil || !reflect.DeepEqual(first, b.out) || calls.Load() != 0 || first.Delivery != nil || first.Message.Sender != Application || first.Message.ID == parent.Message.ID {
 		t.Fatal(a.err, b.err, calls.Load())
 	}
 	after := idemState(t, f.s)
@@ -123,7 +116,7 @@ func TestWebhookConcurrentRecovery(t *testing.T) {
 	if _, err := r.CreateIdempotentApplication(messageContext, fresh, idemKey, in, nil); !errors.Is(err, idempotency.ErrConflict) {
 		t.Fatal(err)
 	}
-	if calls.Load() != 1 || !reflect.DeepEqual(snapshot, editSnapshot(t, reopened)) {
+	if calls.Load() != 0 || !reflect.DeepEqual(snapshot, editSnapshot(t, reopened)) {
 		t.Fatal("重放或冲突产生副作用")
 	}
 }
@@ -181,33 +174,35 @@ func TestWebhookButtonsAndPermissions(t *testing.T) {
 
 func TestWebhookAtomicFailures(t *testing.T) {
 	for name, ddl := range map[string]string{
-		"callback": "",
-		"receipt":  `CREATE TRIGGER fault BEFORE INSERT ON idempotency BEGIN SELECT RAISE(IGNORE);END`,
-		"buttons":  `CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN UPDATE messages SET buttons_json='[]';END`,
-		"receive":  `CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN UPDATE bots SET can_receive=0;END`,
-		"rotate":   `CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN UPDATE bot_credentials SET generation=generation+1;END`,
-		"commit":   `CREATE TABLE parent(id PRIMARY KEY);CREATE TABLE child(id REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN INSERT INTO child VALUES(1);END`,
+		// 确认消息、变更和附件已同事务写入，再于回执前注入失败。
+		"beforeReceipt": `CREATE TRIGGER fault BEFORE INSERT ON idempotency
+			WHEN EXISTS(SELECT 1 FROM messages m JOIN changes c ON c.change_seq=m.created_change_seq
+				JOIN message_attachments a ON a.message_id=m.id WHERE m.id=NEW.message_id)
+			BEGIN SELECT RAISE(ABORT,'webhook before receipt');END`,
+		"receipt": `CREATE TRIGGER fault BEFORE INSERT ON idempotency BEGIN SELECT RAISE(IGNORE);END`,
+		"buttons": `CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN UPDATE messages SET buttons_json='[]';END`,
+		"receive": `CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN UPDATE bots SET can_receive=0;END`,
+		"rotate":  `CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN UPDATE bot_credentials SET generation=generation+1;END`,
+		"commit":  `CREATE TABLE parent(id PRIMARY KEY);CREATE TABLE child(id REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);CREATE TRIGGER fault AFTER INSERT ON idempotency BEGIN INSERT INTO child VALUES(1);END`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := setupMessages(t)
 			id := webhookIdentity(t, f, f.a.WebhookKey.Key)
 			in := webhookRequest()
 			in.Attachments = []AttachmentReference{readyEditAttachment(t, f, f.a.Bot.ID, editFileID, "file")}
-			if ddl != "" {
-				execMessages(t, f.s, ddl)
-			}
+			execMessages(t, f.s, ddl)
 			before := editSnapshot(t, f.other)
 			called := false
 			r := NewWithFirstCreate(f.s, func(context.Context, *sql.Tx, Created) error {
 				called = true
-				if name == "callback" {
-					return errors.New("回调失败")
-				}
-				return nil
+				return errors.New("Webhook 不应触发首次创建回调")
 			})
 			out, err := r.CreateIdempotentApplication(messageContext, id, idemKey, in, f.input().PushTargets)
-			if !called || err == nil || !reflect.DeepEqual(out, Created{}) || !reflect.DeepEqual(before, editSnapshot(t, f.other)) {
-				t.Fatal("未彻底回滚", err)
+			if called || err == nil || !reflect.DeepEqual(out, Created{}) || !reflect.DeepEqual(before, editSnapshot(t, f.other)) {
+				t.Fatal("未彻底回滚", err, called)
+			}
+			if name == "beforeReceipt" && !strings.Contains(err.Error(), "webhook before receipt") {
+				t.Fatal("未触发回执前故障", err)
 			}
 		})
 	}
