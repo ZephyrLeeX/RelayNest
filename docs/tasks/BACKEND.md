@@ -1,5 +1,11 @@
 # Go 后端剩余任务
 
+## 2026-12-16 后端恢复入口
+
+用户明确限定投递超时扫描、附件恢复和历史清理仅实现内部任务与组合测试，暂不接入服务启动、退出流程。后续需区分重开数据库后调用内部任务与实际生产自动调度。推送首次接线、真实厂商、部署范围不变。
+
+[BE-06-02](COMPLETED.md#g5-ack-http) 及 [Webhook 幂等仓储](COMPLETED.md#g5-hook-store) 已集成至 `04a1b6d4`，全服普通 3,380 个测试身份通过。迁移已用至 0022，0023 在清理候选树独占。继续验证 Webhook HTTP、清理修复和投递全局扫描。
+
 ## 2026-12-14 后端恢复入口
 
 本轮自 GitHub `27463924` 接续，[BE-04-05](COMPLETED.md#g5-be04-callback)、[BE-06-01](COMPLETED.md#g5-claim-http) 和 [BE-05-02、BE-05-03](COMPLETED.md#g5-get) 已完成，迁移已用至 0021。下载组合 `da21c6e1` 全服普通 3,360 个测试身份通过。下一步 ACK、Webhook 和附件恢复。BE-10-02 仍需真实清理组合。下方早期记录仅供追溯。
@@ -237,9 +243,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-04-03 标准 JSON Webhook 接入
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
+已完成 [Webhook 幂等仓储](COMPLETED.md#g5-hook-store)。HTTP 仍待接入。
 
-- 旧ID：`P05-09`；类型：有限 leaf；状态：未开始。
+- 旧ID：`P05-09`；类型：有限 leaf；状态：`running`（2026-12-15 ready → running，各自独占本树 index，Go 依次为 Webhook、租约、清理）。
 - 依赖：[已完成 BE-02 限定父组合](COMPLETED.md#g5-be02-compose)、`BE-05-02`。
 - 允许范围：`server/internal/httpapi/webhook*`、`server/internal/messages/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -305,9 +311,16 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-05-04 附件启动恢复与孤儿回收
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
+- 2026-12-16 CLEAN-01 候选 `629e57b1` → `cd2e6924207d1fe8738fdc23ebeb02b42b55831c`。`/root/meta15` 从此准备 `codex/backend-clean-f2-dec16`，`/root/clean_f216` 仅修 CLEAN-02，锁 attachments/{cleanup,repository,upload,upload_tombstone}.go、httpapi/attachments.go 和对应测试。全链待重审。
 
-- 旧ID：`P05-08`；类型：有限 leaf；状态：未开始。
+- 2026-12-16 Planner `/root/next15` 复核后，独占分配 `0023_attachment_upload_retention.sql`。`/root/meta15` 从 `422b67bf` 创建 `codex/backend-clean-f1-dec16`，仅在候选树重放 `c2ad7154`，不进根。`/root/clean_f16` 分步修 S01 活动时间、上传墓碑表和 11 处末版本计数，F01 仅 attachments/{repository,cleanup}.go 与对应测试。F02 另派。
+
+- 2026-12-16 review → changes_requested。A01 CLEAN-01 首次创建时间无法保护跨日重试和慢上传，CLEAN-02 级联删除上传幂等键未留七天墓碑。`/root/next15` 只读规划从 `422b67bf` 叠加受审 `c2ad7154` 的修复。
+
+- 2026-12-15 CLEANUP running → review，`/root/clean_a15` 只读独审 `c2ad71545fb070752104fcf3a96f26b6b28b7d16`。
+
+- 2026-12-15 未开始 → ready。前置已集成，Planner `/root/next15` 复评，`/root/meta15` 从 `83e9d96134029ff001bc2722e777bff4817306e5` 准备 `codex/backend-clean-dec15` 同名树。实施 `/root/clean15` 锁 attachments/{cleanup,repository,upload}.go、活动引用辅助文件及对应测试，启动接线另验。
+- 旧ID：`P05-08`；类型：有限 leaf；状态：`running`（2026-12-15 ready → running，各自独占本树 index，Go 依次为 Webhook、租约、清理）。
 - 依赖：`BE-05-03`。
 - 允许范围：`server/internal/attachments/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -328,16 +341,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-02 ACK 幂等与受限续约
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P06-02`；类型：有限 leaf；状态：未开始。
-- 依赖：`BE-06-01`、`BE-05-02`。
-- 允许范围：`server/internal/delivery/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-目标：有效租约ACK/受限renew与完成租约幂等重试，释放保护引用；旧租约/撤销/过期拒绝，同ACK200，续约限额验证；ACK只表接收而非业务成功。
-
-验收：旧租约/撤销/过期拒绝。；同 ACK 200。；续约限额。；ACK 不代表业务成功。 运行上述允许包的共同检查。
+已完成 [ACK 与受限续约](COMPLETED.md#g5-ack-http)。全局扫描的竞争组合与停用、轮换的主动重排分别由 BE-06-03 和 BE-03-03 验收。
 
 <a id="be-06-03"></a>
 

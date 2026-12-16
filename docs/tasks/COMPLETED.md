@@ -28,6 +28,28 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-ack-http"></a>
+
+### BE-06-02 ACK 幂等与受限续约
+
+- 2026-12-16 P06-02 `done`。[仓储](#g5-ack-store) 后，`/root/lease_http16` 从 `422b67bf` 提交 `f271bd6a837a6bcd8160d33b381a32ee99c86117`。首轮测试直接创建带按钮消息返回 422，改用已支持的先创建再编辑。A01 `/root/lease_a15` 静态独审 PASS。I01 与父验收 `/root/int15` 从 `fbcabb76` 接入 `04a1b6d4d5c054b22f75a1bf7a19b179b6a6c596`，五文件补丁一致。
+- 真实 TLS、SQLite 双 Store 验证旧租约、错误消费者、停用、撤权及轮换拒绝，重启及并发相同 ACK 200 重放，单次 120 秒、累计 600 秒，竞争最后额度只成功一次。ACK 后对应普通和回调投递保护释放，保留当前消息引用，普通领取下载权终止。过期用持久时间平移，故障注入回滚。未覆盖生产全局扫描或主动重排。
+- Go 1.27.3 四包定向普通与 Race、全服普通 21 包、660 顶层、3,380 个唯一身份通过，迁移包无测试。vet、build、fmt、diff、真实 embed 通过，未单跑全服 Race。
+
+<a id="g5-hook-store"></a>
+
+### BE-04-03-CREATE Webhook 幂等仓储
+
+- 2026-12-16 `done`。实施 `/root/hook15` 从 `83e9d961` 提交 `a732d891d5a29b2b3d29d19e1b741f7f7d180f16`，并发测试计数断言已修正。A01 `/root/hook_a15` 发现 WH-01。F01 `/root/hook_f15` 在原树两次复现 TestMergeWebhookSkipsFirstCreate 失败，提交 `171bda9497460d407543aa5818b5cd105b864635` 恢复 Webhook 不触发推送回调，保留旧断言及管理员、Bot 原语义。A02 PASS，WH-01 CLOSED。
+- I01 `/root/int15` 从 `422b67bf` 依次接入 `e3c97f24b651712ded44f2921fd8e26a37772cb4`、`fbcabb7615275da74efdbc64a94e2464bd824a48`，7 文件补丁一致。messages、push/mergestorage 和 cmd 定向普通及 Race、vet、fmt、diff 与真实 embed 均通过。含附件、回复、按钮、原始回执和失败回滚，未开放 HTTP。
+
+<a id="g5-ack-store"></a>
+
+### BE-06-02 事务内 ACK 和受限续约
+
+- 2026-12-16 仓储 `done`。实施 `/root/lease15` 从 `83e9d961` 提交 `422b67bfe01797dc7f0b1583c0ee77f4e6e9a7bf`，A01 `/root/lease_a15` PASS，I01 `/root/int15` 快进同一提交。0022 已核号，升级保留四种原状态、旧租约、交互关联、索引与保护。ACK 释放普通与回调保护，保留当前消息引用和成功租约摘要，续约受单次和累计上限约束。
+- 实施首次故障注入预期遗漏 changes.ErrInvalidSequence，修正后 delivery 整包普通及 Race、迁移影响包普通通过。A01 独立 SQLite 迁移、外键、确认后引用释放与级联通过。I01 三包定向普通与 Race、vet、fmt、diff、真实 embed 通过。回调保护夹具手工关联，真实端到端另验。
+
 <a id="g5-get"></a>
 
 ### BE-05-02 附件关联与保护及 BE-05-03 下载
