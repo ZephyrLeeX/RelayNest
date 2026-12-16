@@ -122,7 +122,7 @@ func TestEveryHistoricalLedgerUpgrade(t *testing.T) {
 						return fmt.Errorf("old ledger changed: %d", v)
 					}
 				}
-				if n != 22 {
+				if n != 23 {
 					return fmt.Errorf("ledger count=%d", n)
 				}
 				return rows.Err()

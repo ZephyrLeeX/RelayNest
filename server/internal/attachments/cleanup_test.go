@@ -87,7 +87,13 @@ func TestCleanupBoundaryAndAttempts(t *testing.T) {
 	}
 	now = now.Add(time.Nanosecond)
 	cleanupRun(t, x)
-	for _, k := range keys {
+	cleanupFile(t, x, a.StorageKey, false)
+	for _, k := range keys[1:] {
+		cleanupFile(t, x, k, true)
+	}
+	now = now.Add(x.r.lease)
+	cleanupRun(t, x)
+	for _, k := range keys[1:] {
 		cleanupFile(t, x, k, false)
 	}
 	for _, table := range []string{"attachments", "attachment_attempts", "attachment_uploads"} {
@@ -125,7 +131,7 @@ func TestCleanupAcrossStores(t *testing.T) {
 		}
 	}()
 	// 另一个 Store 的清理时钟已越过重放租期，进程内引用仍须保护。
-	r.now = func() time.Time { return now.Add(2 * time.Minute) }
+	r.now = func() time.Time { return now.Add(25 * time.Hour) }
 	if err := r.cleanupOne(ctx, x.f, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -153,6 +159,10 @@ func TestCleanupAcrossStores(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	cleanupCount(t, x, "SELECT count(*) FROM attachments", 1)
+	cleanupFile(t, x, a.StorageKey, true)
+	now = now.Add(24*time.Hour - time.Minute)
+	cleanupRun(t, x)
 	cleanupCount(t, x, "SELECT count(*) FROM attachments", 0)
 }
 
@@ -351,6 +361,17 @@ func TestCleanupReplayLeaseAndRollback(t *testing.T) {
 	if err := x.r.Renew(t.Context(), replay); !errors.Is(err, ErrFenced) {
 		t.Fatal(err)
 	}
+	err := x.s.Write(t.Context(), func(tx *sql.Tx) error {
+		_, err := x.r.CompleteTx(t.Context(), tx, replay, a.Size, a.SHA256)
+		return err
+	})
+	if !errors.Is(err, ErrFenced) {
+		t.Fatal(err)
+	}
+	now = now.Add(24*time.Hour - x.r.lease - time.Nanosecond)
+	cleanupRun(t, x)
+	cleanupFile(t, x, a.StorageKey, true)
+	now = now.Add(time.Nanosecond)
 	// 重放回滚后不能留下永久的进程内保护或已延长的租约。
 	denied := errors.New("rollback")
 	x.u.write = func(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -385,4 +406,98 @@ func TestCleanupVolumeReplacement(t *testing.T) {
 	}
 	cleanupFile(t, x, a.StorageKey, true)
 	cleanupCount(t, x, "SELECT count(*) FROM attachments WHERE state='ready'", 1)
+}
+
+func TestCleanupAfterCrossDayUpload(t *testing.T) {
+	for _, mode := range []string{"retry", "replay"} {
+		t.Run(mode, func(t *testing.T) {
+			x := setup(t)
+			now := time.Date(2026, 1, 1, 0, 0, 0, 123456789, time.UTC)
+			x.r.now = func() time.Time { return now }
+			in := input()
+			var first Attachment
+			if mode == "retry" {
+				first = begin(t, x, in).Attachment
+			} else {
+				first = cleanupUpload(t, x, in)
+			}
+			now = now.Add(25 * time.Hour)
+			// 在流已读完、完成事务尚未开始时推进时钟，区分开始与完成时间。
+			writes := 0
+			x.u.write = func(ctx context.Context, fn func(*sql.Tx) error) error {
+				writes++
+				if writes == 2 {
+					now = now.Add(x.r.lease / 2)
+				}
+				return x.s.Write(ctx, fn)
+			}
+			a := cleanupUpload(t, x, in)
+			if writes != 2 || a.ID != first.ID || a.CreatedAt != first.CreatedAt {
+				t.Fatal(writes, a, first)
+			}
+			if err := x.s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			x.r = cleanupReopen(t, x)
+			x.s = x.r.store
+			completed := now
+			for _, delta := range []time.Duration{time.Minute, 24*time.Hour - time.Nanosecond} {
+				now = completed.Add(delta)
+				cleanupRun(t, x)
+				cleanupFile(t, x, a.StorageKey, true)
+				cleanupCount(t, x, "SELECT count(*) FROM attachments WHERE state='ready'", 1)
+			}
+			now = completed.Add(24 * time.Hour)
+			cleanupRun(t, x)
+			cleanupFile(t, x, a.StorageKey, false)
+			cleanupCount(t, x, "SELECT count(*) FROM attachments", 0)
+		})
+	}
+}
+
+func TestCleanupSlowFailedUpload(t *testing.T) {
+	x := setup(t)
+	now := time.Now()
+	x.r.now = func() time.Time { return now }
+	x.r.lease = 14 * time.Hour
+	in := input()
+	old := begin(t, x, in)
+	now = now.Add(25 * time.Hour)
+	a := begin(t, x, in)
+	for range 2 {
+		now = now.Add(13 * time.Hour)
+		if err := x.r.Renew(t.Context(), a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lastRenew := now
+	now = now.Add(time.Minute)
+	if err := x.r.Renew(t.Context(), old); !errors.Is(err, ErrFenced) {
+		t.Fatal(err)
+	}
+	size, digest, err := x.f.write(t.Context(), a.Token, strings.NewReader("data"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.f.publish(a.Token); err != nil {
+		t.Fatal(err)
+	}
+	denied := errors.New("rollback")
+	err = x.s.Write(t.Context(), func(tx *sql.Tx) error {
+		if _, err := x.r.CompleteTx(t.Context(), tx, a, size, digest); err != nil {
+			return err
+		}
+		return denied
+	})
+	if !errors.Is(err, denied) {
+		t.Fatal(err)
+	}
+	now = lastRenew.Add(24*time.Hour - time.Nanosecond)
+	cleanupRun(t, x)
+	cleanupCount(t, x, "SELECT count(*) FROM attachments WHERE state='staging'", 1)
+	cleanupFile(t, x, a.Token+".ready", true)
+	now = now.Add(time.Nanosecond)
+	cleanupRun(t, x)
+	cleanupCount(t, x, "SELECT count(*) FROM attachments", 0)
+	cleanupFile(t, x, a.Token+".ready", false)
 }

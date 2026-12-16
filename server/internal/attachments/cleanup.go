@@ -14,12 +14,12 @@ const (
 	attemptBatch    = 16
 	cleanupPage     = "SELECT id FROM attachments WHERE id>? ORDER BY id LIMIT ?"
 	cleanupAttempts = "SELECT token FROM attachment_attempts WHERE attachment_id=? LIMIT ?"
-	cleanupCheck    = `SELECT state,created_at,storage_key,
+	cleanupCheck    = `SELECT a.state,a.created_at,a.storage_key,u.last_activity_ns,
  EXISTS(SELECT 1 FROM message_attachments WHERE attachment_id=a.id)
  OR EXISTS(SELECT 1 FROM delivery_attachments WHERE attachment_id=a.id)
  OR EXISTS(SELECT 1 FROM interaction_attachments WHERE attachment_id=a.id)
- OR EXISTS(SELECT 1 FROM attachment_uploads WHERE attachment_id=a.id AND lease_until>?)
- FROM attachments a WHERE id=?`
+ OR coalesce(u.lease_until>?,0)
+ FROM attachments a LEFT JOIN attachment_uploads u ON u.attachment_id=a.id WHERE a.id=?`
 )
 
 // CleanupBatch 从空游标开始，返回下批游标，空值表示本轮结束。单项失败时
@@ -82,8 +82,9 @@ func (r *Repository) cleanupOne(ctx context.Context, files *Files, id string) er
 		now := r.now()
 		var state, created string
 		var key sql.NullString
+		var lastActivity sql.NullInt64
 		var protected bool
-		err := tx.QueryRowContext(ctx, cleanupCheck, now.UnixMilli(), id).Scan(&state, &created, &key, &protected)
+		err := tx.QueryRowContext(ctx, cleanupCheck, now.UnixMilli(), id).Scan(&state, &created, &key, &lastActivity, &protected)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -98,7 +99,14 @@ func (r *Repository) cleanupOne(ctx context.Context, files *Files, id string) er
 			if err != nil || born.IsZero() {
 				return ErrInvalid
 			}
-			if now.Before(born.Add(24 * time.Hour)) {
+			// 无上传记录的附件仍按创建时间计算，时钟回拨不能提前回收。
+			idleSince := born
+			if lastActivity.Valid {
+				if activity := time.Unix(0, lastActivity.Int64); activity.After(idleSince) {
+					idleSince = activity
+				}
+			}
+			if now.Before(idleSince.Add(24 * time.Hour)) {
 				return nil
 			}
 		}

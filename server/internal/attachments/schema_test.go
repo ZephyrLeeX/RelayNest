@@ -8,12 +8,14 @@ import (
 	"io/fs"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"relaynest/server/internal/storage"
 	"relaynest/server/migrations"
 )
 
-func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
+func historicalDB(t *testing.T, version int, seed string) (string, map[int]string) {
+	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "old.sqlite")
 	db, e := sql.Open("sqlite", path)
@@ -37,7 +39,7 @@ func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
 	expected := map[int]string{}
 	n := 0
 	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) != ".sql" || entry.Name() >= "0008" {
+		if filepath.Ext(entry.Name()) != ".sql" || n >= version {
 			continue
 		}
 		n++
@@ -59,13 +61,23 @@ func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if n != 7 {
+	if n != version {
 		t.Fatal(n)
+	}
+	if seed != "" {
+		if _, e = tx.Exec(seed); e != nil {
+			t.Fatal(e)
+		}
 	}
 	if e = tx.Commit(); e != nil {
 		t.Fatal(e)
 	}
-	db.Close()
+	return path, expected
+}
+
+func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
+	ctx := t.Context()
+	path, expected := historicalDB(t, 7, "")
 	s, e := storage.Open(ctx, storage.Config{Path: path})
 	if e != nil {
 		t.Fatal(e)
@@ -89,7 +101,7 @@ func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
 			}
 			count++
 		}
-		if count != 22 {
+		if count != 23 {
 			t.Fatal(count)
 		}
 		return rows.Err()
@@ -97,4 +109,41 @@ func TestUpgradeSevenMigrationsPreservesChecksums(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+}
+
+func TestUpgradeUploadRetention(t *testing.T) {
+	path, _ := historicalDB(t, 22, `
+ INSERT INTO bots(id,name,enabled,can_send,can_receive,version) VALUES('bot','test',1,1,1,1);
+ INSERT INTO attachments(id,bot_id,kind,filename,media_type,state,created_at)
+ VALUES('old','bot','file','test','text/plain','staging','2020-01-01T00:00:00Z');
+ INSERT INTO attachment_uploads VALUES('bot:bot','11111111-1111-4111-8111-111111111111','old',3,'22222222-2222-4222-8222-222222222222',1);
+ INSERT INTO attachment_attempts VALUES('22222222-2222-4222-8222-222222222222','old',3,'2020-01-01T00:00:00Z');`)
+	before := time.Now()
+	s, err := storage.Open(t.Context(), storage.Config{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var ns int64
+	err = s.Read(t.Context(), func(tx *sql.Tx) error {
+		return tx.QueryRow(`SELECT last_activity_ns FROM attachment_uploads u JOIN attachments a ON a.id=u.attachment_id
+ WHERE a.created_at='2020-01-01T00:00:00Z' AND u.generation=3 AND u.lease_until=1`).Scan(&ns)
+	})
+	if err != nil || ns < before.UnixNano() || ns > time.Now().Add(time.Second).UnixNano() {
+		t.Fatal(ns, err)
+	}
+	files, err := OpenFiles(filepath.Join(t.TempDir(), "volume"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	x := &fixture{r: New(s), s: s, f: files}
+	now := time.Unix(0, ns).Add(24*time.Hour - time.Nanosecond)
+	x.r.now = func() time.Time { return now }
+	cleanupRun(t, x)
+	cleanupCount(t, x, "SELECT count(*) FROM attachment_attempts", 1)
+	now = now.Add(time.Nanosecond)
+	cleanupRun(t, x)
+	cleanupCount(t, x, "SELECT count(*) FROM attachment_uploads", 0)
+	cleanupCount(t, x, "SELECT count(*) FROM attachments", 0)
 }

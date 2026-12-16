@@ -87,5 +87,5 @@ func TestCallbackMigrationPreservesLeases(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	check(22)
+	check(23)
 }

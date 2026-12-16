@@ -68,6 +68,6 @@ func TestAckMigrationPreservesMissingAttachment(t *testing.T) {
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
-		verify(22)
+		verify(23)
 	}
 }
