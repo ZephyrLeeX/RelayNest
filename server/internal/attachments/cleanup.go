@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -109,6 +110,12 @@ func (r *Repository) cleanupOne(ctx context.Context, files *Files, id string) er
 			// 无上传记录的附件仍按创建时间计算，时钟回拨不能提前回收。
 			idleSince := born
 			if lastActivity.Valid {
+				// 仅在清理旧行时按主键读取升级时间，缺失时禁止提前回收。
+				if lastActivity.Int64 == math.MinInt64 {
+					if err := tx.QueryRowContext(ctx, "SELECT upgraded_at_ns FROM attachment_upload_upgrade WHERE id=1").Scan(&lastActivity.Int64); err != nil {
+						return err
+					}
+				}
 				if activity := time.Unix(0, lastActivity.Int64); activity.After(idleSince) {
 					idleSince = activity
 				}
