@@ -43,11 +43,37 @@ func (r *Repository) ReadyTx(ctx context.Context, tx *sql.Tx, id string) (Attach
 
 // BeginTx 返回未提交候选；调用者必须传播错误，提交成功后才可开始读流。
 func (r *Repository) BeginTx(ctx context.Context, tx *sql.Tx, in Input) (Attempt, error) {
+	a, tombstone, err := r.prepareUploadTx(ctx, tx, in)
+	if tombstone != nil {
+		return Attempt{}, ErrNotReady
+	}
+	return a, err
+}
+
+func (r *Repository) prepareUploadTx(ctx context.Context, tx *sql.Tx, in Input) (Attempt, *uploadTombstone, error) {
 	if tx == nil || !in.valid() || r.lease <= 0 {
-		return Attempt{}, ErrInvalid
+		return Attempt{}, nil, ErrInvalid
 	}
 	in.Key = strings.ToLower(in.Key)
 	now := r.now()
+	t, err := lookupUploadTx(ctx, tx, in)
+	if err != nil {
+		return Attempt{}, nil, err
+	}
+	if t != nil {
+		if now.UnixNano() < t.expires {
+			return Attempt{}, t, nil
+		}
+		// 同键新建与过期墓碑删除原子提交，不依赖后台回收进度。
+		if err := one(tx.ExecContext(ctx, "DELETE FROM attachment_upload_tombstones WHERE identity=? AND key=?", in.Identity, in.Key)); err != nil {
+			return Attempt{}, nil, err
+		}
+	}
+	a, err := r.beginAttemptTx(ctx, tx, in, now)
+	return a, nil, err
+}
+
+func (r *Repository) beginAttemptTx(ctx context.Context, tx *sql.Tx, in Input, now time.Time) (Attempt, error) {
 	var a Attempt
 	var until int64
 	err := tx.QueryRowContext(ctx, `SELECT attachment_id,generation,active_token,lease_until FROM attachment_uploads WHERE identity=? AND key=?`, in.Identity, in.Key).Scan(&a.Attachment.ID, &a.Generation, &a.Token, &until)
@@ -60,6 +86,9 @@ func (r *Repository) BeginTx(ctx context.Context, tx *sql.Tx, in Input) (Attempt
 			return Attempt{}, err
 		}
 		old := a.Attachment
+		if old.State == "deleting" {
+			return Attempt{}, ErrNotReady
+		}
 		if old.BotID != in.BotID || old.Kind != in.Kind || old.Filename != in.Filename || old.MediaType != in.MediaType {
 			return Attempt{}, ErrConflict
 		}

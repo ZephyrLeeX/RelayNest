@@ -124,6 +124,22 @@ func (f *Files) write(ctx context.Context, token string, src io.Reader, limit in
 		return 0, nil, e
 	}
 	defer file.Close()
+	total, digest, e := readUpload(ctx, file, src, limit)
+	if e != nil {
+		return total, nil, e
+	}
+	if e = file.Sync(); e != nil {
+		return total, nil, e
+	}
+	if e = file.Close(); e != nil {
+		return total, nil, e
+	}
+	return total, digest, nil
+}
+
+// readUpload 对落盘与仅核对墓碑摘要使用相同的实际字节上限。
+func readUpload(ctx context.Context, dst io.Writer, src io.Reader, limit int64) (int64, []byte, error) {
+	var e error
 	h := sha256.New()
 	buf := make([]byte, 32*1024)
 	var total int64
@@ -149,7 +165,7 @@ func (f *Files) write(ctx context.Context, token string, src io.Reader, limit in
 		}
 		if n > 0 {
 			empty = 0
-			if _, e = file.Write(buf[:n]); e != nil {
+			if _, e = dst.Write(buf[:n]); e != nil {
 				return total, nil, e
 			}
 			h.Write(buf[:n])
@@ -169,12 +185,6 @@ func (f *Files) write(ctx context.Context, token string, src io.Reader, limit in
 			}
 			break
 		}
-	}
-	if e = file.Sync(); e != nil {
-		return total, nil, e
-	}
-	if e = file.Close(); e != nil {
-		return total, nil, e
 	}
 	return total, h.Sum(nil), nil
 }

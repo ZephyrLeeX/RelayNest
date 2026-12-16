@@ -513,3 +513,137 @@ func TestMainProcessAttachmentConfiguration(t *testing.T) {
 	}
 	assertNoDatabaseFDs(t, dir)
 }
+
+func expireHTTPUploads(t *testing.T, f *uploadFixture) {
+	t.Helper()
+	f.sql("UPDATE attachments SET created_at='2000-01-01T00:00:00Z'")
+	f.sql("UPDATE attachment_uploads SET last_activity_ns=0,lease_until=0")
+	files, err := attachments.OpenFiles(f.directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	if next, err := attachments.New(f.store).CleanupBatch(t.Context(), files, ""); err != nil || next != "" {
+		t.Fatal(next, err)
+	}
+	if f.count("ready") != 0 || f.count("deleting") != 0 {
+		t.Fatal("未完成清理")
+	}
+}
+
+func TestAttachmentHTTPTombstone(t *testing.T) {
+	f := uploadHTTP(t, attachments.Limits{Image: 3, File: 4})
+	repo := bots.New(f.store)
+	other, _, err := repo.Create(t.Context(), bots.CreateRequest{Name: "other", Enabled: true, Capabilities: bots.Capabilities{Send: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for token, body := range map[string]string{f.bot.APIToken.Token: "data", f.android.Token: "more"} {
+		if status, raw, _ := f.send(token, uploadKey, body); status != 201 {
+			t.Fatal(status, raw)
+		}
+	}
+	// 删除尚未收尾时，即使元数据不同也不能把旧记录当成可重放的结果。
+	f.sql("UPDATE attachments SET state='deleting'")
+	if status, raw, _ := f.request("POST", strings.Replace(f.path(f.bot.Bot.ID), "kind=file", "kind=image", 1), "data", "android", f.bot.APIToken.Token, map[string]string{"Content-Type": "application/octet-stream", "Idempotency-Key": uploadKey}); status != 503 || !strings.Contains(raw, "SERVICE_UNAVAILABLE") {
+		t.Fatal(status, raw)
+	}
+	expireHTTPUploads(t, f)
+	rotated, _, err := repo.RotateAPIToken(t.Context(), f.bot.Bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		token, target, body string
+		status              int
+		code                string
+	}{
+		{f.bot.APIToken.Token, f.bot.Bot.ID, "data", 401, "AUTHENTICATION_REQUIRED"},
+		{rotated.Token, f.bot.Bot.ID, "data", 410, "RESOURCE_EXPIRED"},
+		{rotated.Token, f.bot.Bot.ID, "more", 409, "IDEMPOTENCY_CONFLICT"},
+		{rotated.Token, other.Bot.ID, "data", 404, "RESOURCE_NOT_FOUND"},
+		{f.android.Token, f.bot.Bot.ID, "more", 410, "RESOURCE_EXPIRED"},
+		{f.android.Token, f.bot.Bot.ID, "data", 409, "IDEMPOTENCY_CONFLICT"},
+		{f.android.Token, other.Bot.ID, "more", 409, "IDEMPOTENCY_CONFLICT"},
+		{f.android.Token, "00000000-0000-4000-8000-000000000099", "more", 404, "RESOURCE_NOT_FOUND"},
+		{f.android.Token, f.bot.Bot.ID, "12345", 413, "PAYLOAD_TOO_LARGE"},
+	} {
+		status, raw, h := f.request("POST", f.path(tc.target), tc.body, "android", tc.token, map[string]string{"Content-Type": "application/octet-stream", "Idempotency-Key": strings.ToUpper(uploadKey)})
+		if status != tc.status || !strings.Contains(raw, tc.code) || h.Get("Cache-Control") != "no-store" || strings.Contains(raw, "秘密") {
+			t.Fatalf("want %d %s, got %d %s", tc.status, tc.code, status, raw)
+		}
+	}
+	if entries, err := os.ReadDir(f.directory); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	var records, attempts int
+	if err := f.store.Read(t.Context(), func(tx *sql.Tx) error {
+		return tx.QueryRow("SELECT (SELECT count(*) FROM attachment_upload_tombstones),(SELECT count(*) FROM attachment_attempts)").Scan(&records, &attempts)
+	}); err != nil || records != 2 || attempts != 0 {
+		t.Fatal(records, attempts, err)
+	}
+}
+
+// 在真实 TLS 请求的首次读流时变更权限，精确落在两次授权事务之间。
+type tombstoneBody struct {
+	io.ReadCloser
+	mutate func()
+}
+
+func (b *tombstoneBody) Read(p []byte) (int, error) {
+	if b.mutate != nil {
+		b.mutate()
+		b.mutate = nil
+	}
+	return b.ReadCloser.Read(p)
+}
+
+func TestAttachmentHTTPTombstoneReauthorization(t *testing.T) {
+	for _, change := range []string{"rotate", "send", "revoke"} {
+		t.Run(change, func(t *testing.T) {
+			f := uploadHTTP(t, attachments.DefaultLimits())
+			token := f.bot.APIToken.Token
+			stmt := "UPDATE bot_credentials SET generation=generation+1 WHERE bot_id=? AND kind='api_token'"
+			id := f.bot.Bot.ID
+			want := 401
+			switch change {
+			case "send":
+				stmt = "UPDATE bots SET can_send=0 WHERE id=?"
+				want = 403
+			case "revoke":
+				token = f.android.Token
+				stmt = "UPDATE sessions SET revoked=1 WHERE id=?"
+				id = f.androidID
+			}
+			mutated := make(chan error, 1)
+			handler := f.server.Config.Handler
+			f.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Test-Revoke") == "1" {
+					r.Body = &tombstoneBody{r.Body, func() {
+						mutated <- f.store.Write(r.Context(), func(tx *sql.Tx) error {
+							_, err := tx.Exec(stmt, id)
+							return err
+						})
+					}}
+				}
+				handler.ServeHTTP(w, r)
+			})
+			if status, raw, _ := f.send(token, uploadKey, "data"); status != 201 {
+				t.Fatal(status, raw)
+			}
+			expireHTTPUploads(t, f)
+			status, raw, _ := f.request("POST", f.path(f.bot.Bot.ID), "data", "android", token, map[string]string{"Content-Type": "application/octet-stream", "Idempotency-Key": uploadKey, "X-Test-Revoke": "1"})
+			select {
+			case err := <-mutated:
+				if err != nil {
+					t.Fatal(err)
+				}
+			default:
+				t.Fatal("未执行读流中的权限变更")
+			}
+			if status != want || strings.Contains(raw, "RESOURCE_EXPIRED") {
+				t.Fatal(status, raw)
+			}
+		})
+	}
+}

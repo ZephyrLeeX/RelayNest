@@ -64,7 +64,8 @@ func (u *Uploader) Upload(ctx context.Context, in Input, src io.Reader) (Attachm
 		return Attachment{}, e
 	}
 	var a Attempt
-	// 初次授权与 staging 提交成功后才允许读取上传流。
+	var tombstone *uploadTombstone
+	// 初次授权和幂等状态检查提交后才允许读流。命中墓碑时不创建尝试。
 	var release func()
 	defer func() {
 		if release != nil {
@@ -72,12 +73,12 @@ func (u *Uploader) Upload(ctx context.Context, in Input, src io.Reader) (Attachm
 		}
 	}()
 	e = u.write(ctx, func(tx *sql.Tx) error {
-		if release != nil {
+		if release != nil || tombstone != nil {
 			return ErrInvalid
 		}
 		var err error
-		a, err = u.repo.BeginTx(ctx, tx, in)
-		if err == nil {
+		a, tombstone, err = u.repo.prepareUploadTx(ctx, tx, in)
+		if err == nil && tombstone == nil {
 			release = holdUpload(a)
 		}
 		return err
@@ -85,7 +86,7 @@ func (u *Uploader) Upload(ctx context.Context, in Input, src io.Reader) (Attachm
 	if e != nil {
 		return Attachment{}, e
 	}
-	if release == nil {
+	if release == nil && tombstone == nil {
 		return Attachment{}, ErrInvalid
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
@@ -98,6 +99,9 @@ func (u *Uploader) Upload(ctx context.Context, in Input, src io.Reader) (Attachm
 		}
 	})
 	defer stopRead()
+	if tombstone != nil {
+		return Attachment{}, u.replayTombstone(streamCtx, in, src, limit, *tombstone)
+	}
 	stop := make(chan struct{})
 	done := make(chan error, 1)
 	// 流式期间不持事务；reader 暂停时仍续租，任意 Reader 的阻塞由调用方关闭来解除。

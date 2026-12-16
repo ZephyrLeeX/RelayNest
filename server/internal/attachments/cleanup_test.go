@@ -100,6 +100,9 @@ func TestCleanupBoundaryAndAttempts(t *testing.T) {
 		cleanupCount(t, x, "SELECT count(*) FROM "+table, 0)
 	}
 	cleanupRun(t, x)
+	// rename 后未提交 ready 的尝试不占墓碑。
+	cleanupCount(t, x, "SELECT count(*) FROM attachment_upload_tombstones", 1)
+	cleanupUpload(t, x, in)
 }
 
 func TestCleanupAcrossStores(t *testing.T) {
@@ -187,6 +190,7 @@ func TestCleanupCommitAndResume(t *testing.T) {
 		t.Fatal("删除提交应失败")
 	}
 	cleanupFile(t, x, a.StorageKey, false)
+	cleanupCount(t, x, "SELECT count(*) FROM attachment_upload_tombstones", 0)
 	cleanupCount(t, x, "SELECT count(*) FROM attachments WHERE state='deleting'", 1)
 	cleanupCount(t, x, "SELECT count(*) FROM attachment_attempts", 1)
 	if _, err := x.u.Upload(t.Context(), in, strings.NewReader("data")); !errors.Is(err, ErrNotReady) {
@@ -199,6 +203,7 @@ func TestCleanupCommitAndResume(t *testing.T) {
 	x.r = cleanupReopen(t, x)
 	x.s = x.r.store
 	cleanupRun(t, x)
+	cleanupCount(t, x, "SELECT count(*) FROM attachment_upload_tombstones", 1)
 	cleanupCount(t, x, "SELECT count(*) FROM attachments", 0)
 }
 
@@ -309,6 +314,7 @@ func TestCleanupPlans(t *testing.T) {
 		args     []any
 		searches int
 	}{
+		{purgeUploadTombstones, []any{0, cleanupBatch}, 2},
 		{cleanupPage, []any{"", cleanupBatch}, 1},
 		{cleanupAttempts, []any{"id", attemptBatch}, 1},
 		{cleanupCheck, []any{0, "id"}, 5},

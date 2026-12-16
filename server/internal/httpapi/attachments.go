@@ -135,6 +135,8 @@ func (h *AttachmentHandler) UploadAttachment(w http.ResponseWriter, r *http.Requ
 	out, err := uploader.Upload(r.Context(), in, r.Body)
 	if err != nil {
 		switch {
+		case errors.Is(err, idempotency.ErrExpired):
+			botError(w, 410, "RESOURCE_EXPIRED")
 		case errors.Is(err, attachments.ErrConflict):
 			botError(w, 409, "IDEMPOTENCY_CONFLICT")
 		case errors.Is(err, attachments.ErrTooLarge):

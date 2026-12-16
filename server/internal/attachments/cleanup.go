@@ -41,6 +41,13 @@ func (r *Repository) CleanupBatch(ctx context.Context, files *Files, after strin
 		return "", err
 	}
 	var failures []error
+	// 即便没有剩余附件，每批也按到期索引回收有限数量的墓碑。
+	if err := r.store.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, purgeUploadTombstones, r.now().UnixNano(), cleanupBatch)
+		return err
+	}); err != nil {
+		failures = append(failures, err)
+	}
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return "", errors.Join(append(failures, err)...)
@@ -180,6 +187,9 @@ func (r *Repository) cleanupOne(ctx context.Context, files *Files, id string) er
 		var finish bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM attachments WHERE id=? AND state='deleting')
  AND NOT EXISTS(SELECT 1 FROM attachment_attempts WHERE attachment_id=?)`, id, id).Scan(&finish); err != nil || !finish {
+			return err
+		}
+		if err := retainUploadTx(ctx, tx, id, r.now()); err != nil {
 			return err
 		}
 		return one(tx.ExecContext(ctx, "DELETE FROM attachments WHERE id=? AND state='deleting'", id))
