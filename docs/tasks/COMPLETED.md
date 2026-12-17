@@ -28,6 +28,27 @@
 
 ## Go 后端（Bot Hub）
 
+<a id="g5-hook-http"></a>
+
+### BE-04-03 标准 JSON Webhook
+
+- 2026-12-17 P05-09 `done`。[幂等仓储](#g5-hook-store)后，实施 `/root/hook_http16` 从 `62a56e6f` 提交 `f10957756a5a8465015f8bc8e8a0f887266fdb98`，A01 `/root/hook_a15` 发现 WH-HTTP-01、02。F01 `/root/hook_f15` 复现七项错误并在 `c3dbd07a087bc4aa56d604cf0fa0e080d385f000` 拒绝孤立代理项、规范化 UUIDv4 路径大小写，A02 PASS，两项 CLOSED。
+- I01 与父验收 `/root/int15` 从 `aeacc3b4` 接入 `e69f5455a4993b5e0bd1863dd561067122c4cf10`、`f94f5585579cf77c7ec4b56031dc8d41985581d4`，五文件补丁一致。真实 HTTPS、SQLite 与文件验证严格 JSON、超限、停用、密钥轮换、原始回执、跨域及编辑、领取、上传、下载拒绝。首次创建不调用推送回调。四包普通及定向 Race、全服 vet、build、fmt、diff、embed 通过。
+
+<a id="g5-cleanup"></a>
+
+### BE-05-04-CLEANUP 分批回收与上传墓碑
+
+- 2026-12-17 有限子项 `done`。实施 `/root/clean15` 的 `c2ad7154` 在 0022 基线重放为 `629e57b1`。A01 `/root/clean_a15` 发现首次创建时间导致过早回收及已完成上传幂等键丢失。F01 `/root/clean_f16` 的 `cd2e6924` 保留最近上传活动，F02 `/root/clean_f216` 的 `2a0687b2` 同事务保存七天墓碑，授权后同摘要 410、异摘要 409。A02 关闭 CLEAN-01、02，发现 0023 升级全表重写。F03 `/root/clean_f316` 的 `78b57bd1` 改为记录一次升级时间，旧行至少保留 24 小时。A03 复审 PASS，CLEAN-03 CLOSED，1 条与 5 万条均为 3,376 个 SQLite VM 步、一次记录变更。
+- I01 `/root/int15` 从 `0e124e44` 依次接入 `40a3f6e0`、`65072910`、`a7302b09`、`aeacc3b4c25b5e2bb0805045790bf798e97b0e72`，补丁一致。中断后新跑八包普通、attachments 整包 Race、httpapi 和 cmd 上传下载清理定向普通与 Race、全服 vet、build、变更 fmt、diff、真实 embed 通过。每批至多 32 件、每件至多 16 次尝试，实际孤儿和缺件恢复另验。
+
+<a id="g5-scan"></a>
+
+### BE-06-03 退避失败与内部扫描
+
+- 2026-12-16 P06-03 限定内部任务与组合测试 `done`。实施 `/root/scan16`、A01 `/root/scan_a16` PASS、I01 与父验收 `/root/int15` 从 `62a56e6f` 快进至 `0e124e444ed2489b5ba04fe7ec1b05b21fde76f6`，五文件。每轮最多 16 组，每组独立事务最多 100 条，调用时立即扫描，每轮后等待 5 秒。10 万行旧组样本下一代次和下一 Bot 定位分别 25、19 VM 步。独审复核严格 SeekGT 和覆盖索引。
+- Go 1.27.3 delivery 整包普通与 Race、vet、fmt、diff、embed 通过。覆盖无消费者不耗次数、混合事件第八次超时转失败、退避抖动、故障重试、双 Store 竞争和无提示恢复。重开 SQLite 后显式运行内部任务，按用户决定未接入启动或退出流程。
+
 <a id="g5-ack-http"></a>
 
 ### BE-06-02 ACK 幂等与受限续约

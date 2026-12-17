@@ -1,5 +1,9 @@
 # Go 后端剩余任务
 
+## 2026-12-17 后端恢复入口
+
+[内部投递扫描](COMPLETED.md#g5-scan)、[附件回收及墓碑](COMPLETED.md#g5-cleanup)和 [Webhook](COMPLETED.md#g5-hook-http) 已在 `f94f5585` 集成。迁移至 0023，0024 由投递列表元数据任务独占。继续附件恢复及投递列表，仍不接服务启动、退出。
+
 ## 2026-12-16 后端恢复入口
 
 用户明确限定投递超时扫描、附件恢复和历史清理仅实现内部任务与组合测试，暂不接入服务启动、退出流程。后续需区分重开数据库后调用内部任务与实际生产自动调度。推送首次接线、真实厂商、部署范围不变。
@@ -243,16 +247,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-04-03 标准 JSON Webhook 接入
 
-已完成 [Webhook 幂等仓储](COMPLETED.md#g5-hook-store)。HTTP 仍待接入。
-
-- 旧ID：`P05-09`；类型：有限 leaf；状态：`running`（2026-12-15 ready → running，各自独占本树 index，Go 依次为 Webhook、租约、清理）。
-- 依赖：[已完成 BE-02 限定父组合](COMPLETED.md#g5-be02-compose)、`BE-05-02`。
-- 允许范围：`server/internal/httpapi/webhook*`、`server/internal/messages/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-目标：1. 复用消息创建事务接入独立只发送密钥。；2. 不增加映射/脚本/出站功能。
-
-验收：标准 JSON/未知字段/幂等/超限/停用。；Webhook 不能编辑或下载。 运行上述允许包的共同检查。
+已完成[Webhook HTTP 与父组合](COMPLETED.md#g5-hook-http)，首次创建维持推送冻结。
 
 <a id="be-04-04"></a>
 
@@ -311,16 +306,9 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-05-04 附件启动恢复与孤儿回收
 
-- 2026-12-16 CLEAN-01 候选 `629e57b1` → `cd2e6924207d1fe8738fdc23ebeb02b42b55831c`。`/root/meta15` 从此准备 `codex/backend-clean-f2-dec16`，`/root/clean_f216` 仅修 CLEAN-02，锁 attachments/{cleanup,repository,upload,upload_tombstone}.go、httpapi/attachments.go 和对应测试。全链待重审。
+- 2026-12-17 `/root/meta15` 从 `aeacc3b4` 准备 `codex/backend-recovery-dec17`。
 
-- 2026-12-16 Planner `/root/next15` 复核后，独占分配 `0023_attachment_upload_retention.sql`。`/root/meta15` 从 `422b67bf` 创建 `codex/backend-clean-f1-dec16`，仅在候选树重放 `c2ad7154`，不进根。`/root/clean_f16` 分步修 S01 活动时间、上传墓碑表和 11 处末版本计数，F01 仅 attachments/{repository,cleanup}.go 与对应测试。F02 另派。
-
-- 2026-12-16 review → changes_requested。A01 CLEAN-01 首次创建时间无法保护跨日重试和慢上传，CLEAN-02 级联删除上传幂等键未留七天墓碑。`/root/next15` 只读规划从 `422b67bf` 叠加受审 `c2ad7154` 的修复。
-
-- 2026-12-15 CLEANUP running → review，`/root/clean_a15` 只读独审 `c2ad71545fb070752104fcf3a96f26b6b28b7d16`。
-
-- 2026-12-15 未开始 → ready。前置已集成，Planner `/root/next15` 复评，`/root/meta15` 从 `83e9d96134029ff001bc2722e777bff4817306e5` 准备 `codex/backend-clean-dec15` 同名树。实施 `/root/clean15` 锁 attachments/{cleanup,repository,upload}.go、活动引用辅助文件及对应测试，启动接线另验。
-- 旧ID：`P05-08`；类型：有限 leaf；状态：`running`（2026-12-15 ready → running，各自独占本树 index，Go 依次为 Webhook、租约、清理）。
+- 2026-12-17 P05-08 running。[分批回收与七日墓碑](COMPLETED.md#g5-cleanup)已集成。Planner `/root/next15` 明确剩余孤儿与缺件恢复。实施 `/root/recovery17` 锁 attachments/{orphan,missing,download_access}.go 及对应测试。仅内部显式调用。
 - 依赖：`BE-05-03`。
 - 允许范围：`server/internal/attachments/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
@@ -335,7 +323,7 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-01 原子领取与 Long Polling
 
-已完成 [P06-01 领取与长轮询](COMPLETED.md#g5-claim-http)。生产通过周期复查和末查获取新事件。停用与轮换主动撤租、重排仍待 BE-03-03，全局扫描仍待 BE-06-03。
+已完成 [P06-01 领取与长轮询](COMPLETED.md#g5-claim-http)。生产通过周期复查和末查获取新事件。停用与轮换主动撤租、重排仍待 BE-03-03，内部全局扫描见 BE-06-03。
 
 <a id="be-06-02"></a>
 
@@ -347,24 +335,17 @@ git worktree add -b resume/push-i01 ../RelayNest-push-i01 origin/recovery/backen
 
 ### BE-06-03 退避失败与重启扫描
 
-- 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
-
-- 旧ID：`P06-03`；类型：有限 leaf；状态：未开始。
-- 依赖：`BE-06-02`。
-- 允许范围：`server/internal/delivery/**`，及对应测试。
-- 门槛：`G-GIT`；条件未实证不记通过。
-
-目标：仅实际领取消耗尝试，8次实际领取后第8次超时转failed；指数退避/抖动、租约超时扫描、可控时钟与重启恢复，内存唤醒丢失不丢持久任务。
-
-验收：无消费者不耗次数。；第8次超时转失败。；时钟可控。；内存唤醒丢失仍恢复。 运行上述允许包的共同检查。
+已完成[内部扫描与组合验收](COMPLETED.md#g5-scan)，按用户授权不接服务启动。重开后显式调用内部任务。
 
 <a id="be-06-04"></a>
 
 ### BE-06-04 失败元数据列表和手动重试
 
+- 2026-12-17 BE-06-03 已集成，SCHEMA ready → running，独占本树 index。Planner `/root/next15` 拆分，核全部 refs 与 69 棵树后分配 `0024_delivery_metadata.sql`。`/root/meta15` 从 `aeacc3b4` 准备 `codex/backend-metadata-dec17`。`/root/schema17` 独占 0024、对应升级测试和末版本计数。
+
 - 证据与交接：尚无本步骤新增实施／独审／集成证据；已有历史或WIP见下文。派发时由调度登记 owner、固定基线、路径／锁、工作树／分支；回交实际检查及未测限制、实现／独审／精确集成 SHA。
 
-- 旧ID：`P06-04`；类型：有限 leaf；状态：未开始。
+- 旧ID：`P06-04`；类型：有限 leaf；状态：`running`。
 - 依赖：`BE-06-03`。
 - 允许范围：`server/internal/admin/deliver*`、`server/internal/delivery/**`，及对应测试。
 - 门槛：`G-GIT`；条件未实证不记通过。
